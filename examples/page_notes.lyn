@@ -1,0 +1,49 @@
+// A page that asks its server and saves there: examples/page_notes_server.lyn has both
+import page
+
+struct State { list<string> notes, string typing, string saving, int saved, string wrong }
+enum Act { Typed(string), Add, Got(Answer), Saved(Answer), Again }
+
+fn change(State s, Act a) {
+    switch a {
+        case Typed(x) { return State(s.notes, x, s.saving, s.saved, s.wrong) }
+        case Add {
+            if str_trim(s.typing) == "" or s.saving != "" { return s }
+            return State(s.notes, "", str_trim(s.typing), s.saved, "")
+        }
+        case Got(r) {
+            if r.status != 200 { return State(s.notes, s.typing, s.saving, s.saved, "The notes did not come: {r.text}") }
+            return State(list_filter(split(r.text, "\n"), (x) => x != ""), s.typing, s.saving, s.saved, "")
+        }
+        // another number, so the notes are asked again
+        case Saved(r) {
+            if r.status != 200 { return State(s.notes, s.saving, "", s.saved, "It was not saved: {r.text}") }
+            return State(s.notes, s.typing, "", s.saved + 1, "")
+        }
+        case Again { return State(s.notes, s.typing, s.saving, s.saved + 1, s.wrong) }
+    }
+}
+
+// What a state waits for. One that was not there before begins, and one that is not there any more is left
+fn asks(State s) {
+    out = [page.ask("notes {s.saved}", "/notes", (r) => Got(r)), page.wait("every 5 s", 5000, Again)]
+    if s.saving != "" { out = push(out, page.tell("save {s.saved}", "/notes", s.saving, (r) => Saved(r))) }
+    return out
+}
+
+fn view(State s) {
+    return page.body([page.middle(32), page.wide_most(520), page.gap(16)], [
+        page.header([page.row(), page.level(), page.gap(12)], [
+            page.image("/notes.png", "A notebook", [page.wide(40)]),
+            page.title(1, "Notes", [])
+        ]),
+        page.form(Add, [page.row(), page.gap(8)], [
+            page.field(s.typing, "A new note", (x) => Typed(x), [page.grow()]),
+            page.send("Save", [])
+        ]),
+        page.words(s.wrong, [page.ink("#b42318")]),
+        page.list([page.gap(8)], list_map(s.notes, (x) => page.item([page.pad(12), page.round(8), page.back("#ffffff"), page.line(1, "#d9dde3")], [page.paragraph(x, [])])))
+    ])
+}
+
+public fn app() { return page.asking(page.app("Notes", [page.back("#f3f5f8")], State([], "", "", 0, ""), change, view), asks) }

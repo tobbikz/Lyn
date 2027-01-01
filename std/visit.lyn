@@ -2,7 +2,6 @@ m/visit
 i/far
 i/from_easy
 i/guest
-i/http
 i/page
 i/proc
 i/screen
@@ -28,15 +27,16 @@ r/Visit{from:S o:Open first:Json}
   go(h,at)
   ^Ok(win.close(h))
 }
+/// its screen, as it was when it began
+.f/screen_of(h:I,p:Visit)>Screen/io{^screen.new_far(h,p.from,get(p.first,0),page.looks_taken(get(p.first,1)),page.taken(get(p.first,2)),page.asks_taken(get(p.first,3)),|id,wrote|asked(p,id,wrote))}
 /// page after page, in the same window
 f/go(h:I,first:Visit)>U/io,fs,net,ffi{
   at:=first
   more:=true
   @more{
     here:=at
-    tree:=page.taken(get(at.first,2))
     _r:=win.title(h,get(at.first,0))
-    s:=screen.live(screen.new_far(h,get(at.first,0),page.looks_taken(get(at.first,1)),tree,|id,wrote|asked(here,id,wrote)))
+    s:=screen.live(screen_of(h,here))
     to:=screen.to(s)
     ?to==""{more=false}:{
       ?str_find(to,"https://")==0 or str_find(to,"http://")==0{_r=browser(to)}:{
@@ -45,7 +45,7 @@ f/go(h:I,first:Visit)>U/io,fs,net,ffi{
             _r=guest.done(at.o)
             at=p
           }
-          Err(e)>{at=Visit{from:at.from o:at.o first:["It did not open",[],page.sent(says(e))]}}
+          Err(e)>{at=Visit{from:at.from o:at.o first:["It did not open",[],page.sent(says(e)),[]]}}
         }
       }
     }
@@ -79,15 +79,17 @@ f/answer(o:Open,ms:I)>S/io{
   _r:=ffi_free(b)
   ^s
 }
-.f/asked(p:Visit,id:S,wrote:S)>Node/io{
+/// the page after that, and what it waits for
+.f/asked(p:Visit,id:S,wrote:S)>L/io{
   ok:=proc.write(p.o.in,str_concat(json_stringify([id,wrote]),"\n"))
   s:=""
   ?ok{s=answer(p.o,10000)}
   ?str_find(s,"[")!=0{
     ?s==""{s="It ended, or it did not answer in 10 seconds."}
-    ^says(s)
+    ^[says(s),[]]
   }
-  ^page.taken(json_parse(s))
+  x:=json_parse(s)
+  ^[page.taken(get(x,0)),page.asks_taken(get(x,1))]
 }
 f/remote(x:S)>B{^str_find(x,"lyn://")==0}
 /// to: a file or an address, as somebody wrote it in a command, or in a link of the page from
@@ -139,13 +141,7 @@ f/open_far(x:S)>Result[Visit,S]/io,fs,net{
   o:=guest.open(p.body,name_of(x),runs(name_of(x)),guest.limits(["/io"],1000000000000,536870912,3600000))?
   ^began(x,o)
 }
-/// lyn:// is https. In this same computer it is http, as nobody is in between
-f/web_of(x:S)>V[S,url]{
-  rest:=str_slice(x,6,str_len(x))
-  host:=get(http.address(str_concat("https://",rest)),1)
-  ?host=="localhost" or host=="127.0.0.1" or host=="::1"{^str_concat("http://",rest)}
-  ^str_concat("https://",rest)
-}
+f/web_of(x:S)>V[S,url]{^screen.web_of(x)}
 /// a page of this computer runs as any program of it. Its modules that are beside it go with it
 f/open_here(x:V[S,path])>Result[Visit,S]/io,fs{
   dir:=sys.join(sys.own_tmp("lyn_page"),str_join([str_int(sys.pid()),str_int(now_ms()),str_int(random_int(1,1000000000))],"_"))

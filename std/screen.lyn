@@ -1,7 +1,11 @@
 m/screen
 i/edit
+i/far
 i/font
+i/http
 i/page
+i/proc
+i/sys
 i/win
 /// Draws a page of std/page.lyn in a window of Lyn, and gives it what somebody does: the mouse, the wheel, the keys (docs/PAGE.md, #1258). Lyn says where each thing
 /// goes, its letters and its pixels. There is no browser, HTML, CSS nor JavaScript in it.
@@ -12,9 +16,15 @@ i/win
 
 /// what somebody is doing: on what the mouse is, who gets the keys, what is being pressed, which choice is open and on which of its texts, how far each part went down,
 /// the text of each field (std/edit.lyn), and the last press: when, where and how many together
-r/Now{hover:S focus:S ring:B active:S open:S at:I down:M[S,I] edits:M[S,I] press:L[I]}
+r/Now{hover:S focus:S ring:B active:S open:S at:I down:M[S,I] edits:M[S,I] mark:Mark press:L[I]}
+/// the text that is marked: a line and a byte of it, and another line and its byte. going: the mouse is marking. seeks: somebody looks for a word, seek, and is at that one
+r/Mark{on:L[I] going:B seeks:B seek:S at:I}
+/// one that was asked: its process and what it said until now, in a file when it is a picture. since: when
+r/Work{ask:Ask pid:I in:I out:I file:S since:I}
+/// what a page waits for. from: its address, or its file, "" for a program that has its page inside. wants: the function that says it. pics: each picture, 0 when it is not one
+r/Web{from:S wants:L[Fn] asks:L[Ask] works:L[Work] pics:M[S,I]}
 /// app: where the page comes from. Its change and view, or who answers for them: far
-r/Screen{h:I name:S looks:L[Look] state:Json change:Fn view:Fn far:L[Fn] tree:Node laid:Laid now:Now then:Now over:B}
+r/Screen{h:I name:S looks:L[Look] state:Json change:Fn view:Fn far:L[Fn] web:Web tree:Node laid:Laid now:Now then:Now over:B}
 
 /// ---- how a node looks now
 
@@ -75,7 +85,7 @@ f/alike(a:Node,b:Node)>B{
 /// somebody is doing something in it
 f/busy(id:S,now:Now)>B{^inside(id,now.hover) or inside(id,now.focus) or inside(id,now.active)}
 /// old: the same node in the page before this, when there is one and the window is as wide. then: what somebody was doing there
-f/dress(h:I,n:Node,id:S,up:Letters,now:Now,wide:I,old:L[Laid],then:Now)>Dressed/io{
+f/dress(h:I,n:Node,id:S,up:Letters,now:Now,wide:I,old:L[Laid],then:Now,pics:M[S,I])>Dressed/io{
   /// only one with a key is looked at whole: so a page is not read once for each part that is in another one
   ?n.key!="" and len(old)>0{
     o:=get(old,0)
@@ -103,11 +113,23 @@ f/dress(h:I,n:Node,id:S,up:Letters,now:Now,wide:I,old:L[Laid],then:Now)>Dressed/
   ?n.kind!="choice"{%i~range(0,len(n.kids)){
     k:=get(n.kids,i)
     kid:=page.name_in(id,k,i)
-    kids=push(kids,dress(h,k,kid,t,now,wide,map_or(before,kid,[]),then))
+    kids=push(kids,dress(h,k,kid,t,now,wide,map_or(before,kid,[]),then,pics))
   }}
+  ?n.kind=="image"{st=sized(st,map_or(pics,n.text,0))}
   need:=content(h,n,st,t,kids)+edges(st)*2
   need=held(st,num(st,"wide",need))
   ^Dressed{n:n id:id st:st t:t need:need kids:kids was:[] up:up}
+}
+/// a picture is as big as it is, or as one of its sides says, with the same shape
+f/sized(st:M[S,L],img:I)>M[S,L]/io{
+  ?img==0{^st}
+  w:=ffi_get(img,0,4)
+  h:=ffi_get(img,4,4)
+  ?w<1 or h<1{^st}
+  e:=edges(st)*2
+  wide:=num(st,"wide",w+e)
+  ?has(st,"tall") and has(st,"wide")==false{wide=(num(st,"tall",0)-e)*w/h+e}
+  ^map_set(map_set(st,"wide",[wide]),"shape",[w,h])
 }
 /// what is at each side between its edge and what is in it
 f/edges(st:M[S,L])>I{^get(map_or(st,"pads",[0,0]),1)+num(st,"line",0)}
@@ -137,6 +159,7 @@ f/content(h:I,n:Node,st:M[S,L],t:Letters,kids:L[Dressed])>I/io{
   ?k=="field" or k=="secret"{^180}
   ?k=="area"{^260}
   ?k=="check"{^16}
+  ?k=="image"{^num(st,"wide",80)}
   ?k=="choice"{^most(list_map(n.kids,|o|win.text_w(h,o.text,t.size,style_of(t))))+20}
   ?len(n.kids)==0{^most(list_map(str_split(n.text,"\n"),|l|win.text_w(h,l,t.size,style_of(t))))}
   ks:=shown(kids)
@@ -194,6 +217,7 @@ f/moved(l:Laid,x:I,y:I)>Laid{^Laid{d:l.d x:x y:y w:l.w h:l.h lines:l.lines kids:
 /// takes all the width of where it is: a place, and a text that has lines. What somebody uses does not
 f/fills(d:Dressed)>B{
   k:=d.n.kind
+  ?k=="image"{^false}
   ?k=="words"{^d.t.text!="start"}
   ^uses(d.n)==false or len(d.n.kids)>0 and k!="choice"
 }
@@ -224,16 +248,19 @@ f/lay(h:I,d0:Dressed,room:I,all:B,least:I)>Laid/io{
   kids:=[]
   inner:=0
   want:=num(st,"tall",most([least,num(st,"tall_least",0)]))-up*2-foot
-  ?k=="field" or k=="secret" or k=="choice"{inner=tall(d.t)}:{?k=="area"{inner=tall(d.t)*4}:{?k=="check"{inner=16}:{?len(d.kids)==0{
-    ?d.n.text!="" or k=="paragraph" or k=="code"{lines=wrapped(h,d.n.text,d.t,in)}
-    inner=len(lines)*tall(d.t)
-    }:{
-      ks:=shown(d.kids)
-      gap:=num(st,"gap",0)
-      kids=[]
-      ?k=="table"{kids=in_table(h,ks,in)}:{?way(st)=="row"{kids=in_rows(h,ks,st,in,gap,want)}:{?way(st)=="grid"{kids=in_grid(h,ks,get(map_or(st,"way",[]),1),in,gap)}:{kids=in_column(h,ks,st,in,gap,want)}}}
-      inner=most(list_map(kids,|x|x.y+x.h+num(x.d.st,"below",0)))
-  }}}}
+  ?k=="field" or k=="secret" or k=="choice"{inner=tall(d.t)}:{?k=="area"{inner=tall(d.t)*4}:{?k=="check"{inner=16}:{?k=="image"{
+    inner=60
+    ?has(st,"shape"){inner=in*get(map_or(st,"shape",[]),1)/get(map_or(st,"shape",[]),0)}
+    }:{?len(d.kids)==0{
+      ?d.n.text!="" or k=="paragraph" or k=="code"{lines=wrapped(h,d.n.text,d.t,in)}
+      inner=len(lines)*tall(d.t)
+      }:{
+        ks:=shown(d.kids)
+        gap:=num(st,"gap",0)
+        kids=[]
+        ?k=="table"{kids=in_table(h,ks,in)}:{?way(st)=="row"{kids=in_rows(h,ks,st,in,gap,want)}:{?way(st)=="grid"{kids=in_grid(h,ks,get(map_or(st,"way",[]),1),in,gap)}:{kids=in_column(h,ks,st,in,gap,want)}}}
+        inner=most(list_map(kids,|x|x.y+x.h+num(x.d.st,"below",0)))
+  }}}}}
   whole:=inner+up*2+foot
   tall_:=num(st,"tall",most([whole,num(st,"tall_least",0),least]))
   ^Laid{d:d x:0 y:0 w:w h:tall_ lines:lines kids:list_map(kids,|x|moved(x,x.x+edges(st),x.y+up)) whole:whole asked:asked}
@@ -433,6 +460,13 @@ f/draw(s:Screen,l:Laid,ox:I,oy:I,from:I,to:I)>I/io{
   in:=l.w-side*2
   ?writes(k){r=draw_edit(s,l,x+side,y+up,in,l.h-up*2-foot)}
   ?k=="check"{r=draw_check(h,l,x,y)}
+  ?k=="image"{
+    img:=map_or(s.web.pics,l.d.n.text,0)
+    ?img!=0{r=px_image(win.surface(h),img,x+side,y+up,in,l.h-up*2-foot)}:{
+      r=ring(h,x,y,l.w,l.h,round,1,"#aab1bc")
+      r=win.text(h,f(x+8),f(text_top(h,t,y+6)),cut(h,l.d.n.hint,t,l.w-16),t.size,style_of(t),t.ink)
+    }
+  }
   ?k=="choice"{
     r=win.text(h,f(x+side),f(text_top(h,t,y+up)),cut(h,l.d.n.text,t,in-16),t.size,style_of(t),t.ink)
     r=arrow(h,x+l.w-side-10,y+l.h/2-2,t.ink)
@@ -618,7 +652,7 @@ f/all_used(l:Laid,out0:L[S])>L[S]{
 
 /// ---- a screen
 
-f/with_now(s:Screen,n:Now)>Screen{^Screen{h:s.h name:s.name looks:s.looks state:s.state change:s.change view:s.view far:s.far tree:s.tree laid:s.laid now:n then:s.then over:s.over}}
+f/with_now(s:Screen,n:Now)>Screen{^Screen{h:s.h name:s.name looks:s.looks state:s.state change:s.change view:s.view far:s.far web:s.web tree:s.tree laid:s.laid now:n then:s.then over:s.over}}
 f/placed(s:Screen)>Screen/io{
   w:=win.width(s.h)
   hh:=win.height(s.h)
@@ -626,12 +660,12 @@ f/placed(s:Screen)>Screen/io{
   /// its name is "", so that the one of the page is 0
   old:=[]
   ?s.laid.w==w{old=[s.laid]}
-  d:=dress(s.h,root,"",letters(),s.now,w,old,s.then)
+  d:=dress(s.h,root,"",letters(),s.now,w,old,s.then,s.web.pics)
   st:=map_set(map_set(d.st,"wide",[w]),"moves",[])
   l:=lay(s.h,Dressed{n:d.n id:d.id st:st t:d.t need:w kids:d.kids was:[] up:d.up},w,true,hh)
   l=Laid{d:l.d x:0 y:0 w:w h:hh lines:[] kids:l.kids whole:l.whole asked:[]}
   n:=s.now
-  ^Screen{h:s.h name:s.name looks:s.looks state:s.state change:s.change view:s.view far:s.far tree:s.tree laid:l now:Now{hover:n.hover focus:n.focus ring:n.ring active:n.active open:n.open at:n.at down:n.down edits:texts(l,n.edits) press:n.press} then:n over:s.over}
+  ^Screen{h:s.h name:s.name looks:s.looks state:s.state change:s.change view:s.view far:s.far web:s.web tree:s.tree laid:l now:Now{hover:n.hover focus:n.focus ring:n.ring active:n.active open:n.open at:n.at down:n.down edits:texts(l,n.edits) mark:n.mark press:n.press} then:n over:s.over}
 }
 /// each field has what the page says that is written in it
 f/texts(l:Laid,m0:M[S,I])>M[S,I]/io{
@@ -649,35 +683,58 @@ f/texts(l:Laid,m0:M[S,I])>M[S,I]/io{
   %k~l.kids{m=texts(k,m)}
   ^m
 }
-f/still()>Now{^Now{hover:"" focus:"" ring:false active:"" open:"" at:0 down:map_new() edits:map_new() press:[0,0,0,0]}}
+f/still()>Now{^Now{hover:"" focus:"" ring:false active:"" open:"" at:0 down:map_new() edits:map_new() mark:unmarked() press:[0,0,0,0]}}
+f/unmarked()>Mark{^Mark{on:[] going:false seeks:false seek:"" at:0}}
 f/letters()>Letters{^Letters{size:16 bold:false fixed:false crossed:false ink:"#1c2024" text:"start"}}
 f/empty()>Laid{^Laid{d:Dressed{n:page.text("") id:"" st:map_new() t:letters() need:0 kids:[] was:[] up:letters()} x:0 y:0 w:0 h:0 lines:[] kids:[] whole:0 asked:[]}}
 .f/new(h:I,a:App)>Screen/io{
   see:=a.view
-  ^placed(Screen{h:h name:a.name looks:a.looks state:a.state change:a.change view:a.view far:[] tree:see(a.state) laid:empty() now:still() then:still() over:false})
+  asks:=[]
+  %f~a.asks{asks=f(a.state)}
+  ^placed(Screen{h:h name:a.name looks:a.looks state:a.state change:a.change view:a.view far:[] web:Web{from:"" wants:a.asks asks:asks works:[] pics:map_new()} tree:see(a.state) laid:empty() now:still() then:still() over:false})
 }
-/// a page that is in another process: far takes the name of a node and what was written in it, and gives the page after that
-.f/new_far(h:I,name:S,ls:L[Look],tree:Node,far:Fn)>Screen/io{^placed(Screen{h:h name:name looks:ls state:0 change:far view:far far:[far] tree:tree laid:empty() now:still() then:still() over:false})}
+/// a page that is in another process. from: its address or its file. far takes the name of a node and what was written in it, or "\x02" and the key of what was asked
+/// and its answer, and gives the page after that and what it waits for
+.f/new_far(h:I,from:S,name:S,ls:L[Look],tree:Node,asks:L[Ask],far:Fn)>Screen/io{
+  ^placed(Screen{h:h name:name looks:ls state:0 change:far view:far far:[far] web:Web{from:from wants:[] asks:asks works:[] pics:map_new()} tree:tree laid:empty() now:still() then:still() over:false})
+}
 /// something happens in the node of that name
 f/happens(s:Screen,id:S,wrote:S)>Screen/io{
-  state:=s.state
-  tree:=s.tree
   ?len(s.far)>0{
     f:=get(s.far,0)
-    tree=f(id,wrote)
+    x:=f(id,wrote)
+    ^after(s,0,get(x,0),get(x,1))
+  }
+  acts:=[]
+  ?str_find(id,"\x02")==0{
+    a:=json_parse(wrote)
+    acts=page.act_for(s.web.asks,str_slice(id,1,str_len(id)),Answer{status:get(a,0) text:get(a,1)})
   }:{
-    #page.named(tree,"\x1f0",id){
-      Some(n)>{%a~page.act_of(n,wrote){
-        go:=s.change
-        see:=s.view
-        state=go(state,a)
-        tree=see(state)
-      }}
+    #page.named(s.tree,"\x1f0",id){
+      Some(n)>{acts=page.act_of(n,wrote)}
       None>{^s}
     }
   }
-  ^placed(Screen{h:s.h name:s.name looks:s.looks state:state change:s.change view:s.view far:s.far tree:tree laid:s.laid now:s.now then:s.then over:s.over})
+  ?len(acts)==0{^s}
+  go:=s.change
+  see:=s.view
+  state:=go(s.state,get(acts,0))
+  asks:=[]
+  %f~s.web.wants{asks=f(state)}
+  ^after(s,state,see(state),asks)
 }
+/// the page is another one, and what it waits for too
+f/after(s:Screen,state:Json,tree:Node,asks:L[Ask])>Screen/io{
+  w:=s.web
+  n:=s.now
+  m:=n.mark
+  now:=n
+  /// the lines may be other ones. When they are the same, what somebody marks stays
+  ?alike(s.tree,tree)==false{now=with_mark(n,Mark{on:[] going:false seeks:m.seeks seek:m.seek at:m.at})}
+  ^placed(Screen{h:s.h name:s.name looks:s.looks state:state change:s.change view:s.view far:s.far web:Web{from:w.from wants:w.wants asks:asks works:w.works pics:w.pics} tree:tree laid:s.laid now:now then:s.then over:s.over})
+}
+f/with_mark(n:Now,m:Mark)>Now{^Now{hover:n.hover focus:n.focus ring:n.ring active:n.active open:n.open at:n.at down:n.down edits:n.edits mark:m press:n.press}}
+f/with_web(s:Screen,w:Web)>Screen{^Screen{h:s.h name:s.name looks:s.looks state:s.state change:s.change view:s.view far:s.far web:w tree:s.tree laid:s.laid now:s.now then:s.then over:s.over}}
 .f/paint(s:Screen)>I/io{
   h:=s.h
   r:=win.begin(h)
@@ -689,6 +746,7 @@ f/happens(s:Screen,id:S,wrote:S)>Screen/io{
   off:=gone(s.now,s.laid)
   %k~s.laid.kids{r=draw(s,k,0,0-off,0,hh)}
   ?s.laid.whole>hh{r=bar(h,w,0,hh,s.laid.whole,off)}
+  r=draw_marks(s)
   ?s.now.open!=""{#find(s,s.now.open){
     Some(p)>{r=draw_open(s,p)}
     None>{r=0}
@@ -724,9 +782,9 @@ f/draw_open(s:Screen,p:Spot)>I/io{
 
 /// ---- what somebody does
 
-f/now_at(n:Now,hover:S,focus:S,ring:B,active:S,open:S,at:I)>Now{^Now{hover:hover focus:focus ring:ring active:active open:open at:at down:n.down edits:n.edits press:n.press}}
-f/down_at(n:Now,id:S,to:I)>Now{^Now{hover:n.hover focus:n.focus ring:n.ring active:n.active open:n.open at:n.at down:map_set(n.down,id,to) edits:n.edits press:n.press}}
-f/pressed_at(n:Now,p:L[I])>Now{^Now{hover:n.hover focus:n.focus ring:n.ring active:n.active open:n.open at:n.at down:n.down edits:n.edits press:p}}
+f/now_at(n:Now,hover:S,focus:S,ring:B,active:S,open:S,at:I)>Now{^Now{hover:hover focus:focus ring:ring active:active open:open at:at down:n.down edits:n.edits mark:n.mark press:n.press}}
+f/down_at(n:Now,id:S,to:I)>Now{^Now{hover:n.hover focus:n.focus ring:n.ring active:n.active open:n.open at:n.at down:map_set(n.down,id,to) edits:n.edits mark:n.mark press:n.press}}
+f/pressed_at(n:Now,p:L[I])>Now{^Now{hover:n.hover focus:n.focus ring:n.ring active:n.active open:n.open at:n.at down:n.down edits:n.edits mark:n.mark press:p}}
 f/word(s:S,i:I)>S{^get_or(str_split(s," "),i,"")}
 f/whole(s:S,i:I)>I{
   #infer_int(word(s,i)){Some(n)>{^n} None>{^0}}
@@ -740,7 +798,7 @@ f/infer_int(s:S)>Option[I]{
 .f/step(s:Screen,e:S)>Screen/io{
   k:=word(e,0)
   n:=s.now
-  ?k=="close"{^Screen{h:s.h name:s.name looks:s.looks state:s.state change:s.change view:s.view far:s.far tree:s.tree laid:s.laid now:n then:s.then over:true}}
+  ?k=="close"{^Screen{h:s.h name:s.name looks:s.looks state:s.state change:s.change view:s.view far:s.far web:s.web tree:s.tree laid:s.laid now:n then:s.then over:true}}
   ?k=="size"{^placed(s)}
   ?k=="leave"{^hovers(s,"")}
   ?k=="move"{^on_move(s,whole(e,1),whole(e,2))}
@@ -806,7 +864,8 @@ f/on_move(s:Screen,x:I,y:I)>Screen/io{
     ?i>=0{^with_now(s,now_at(n,n.hover,n.focus,n.ring,n.active,n.open,i))}
     ^s
   }
-  /// the text that is being marked
+  ?n.mark.going{^marks_to(s,x,y)}
+  /// the text of a field that is being marked
   ?n.active!="" and n.active==n.focus{
     e:=map_or(n.edits,n.active,0)
     ?e!=0{
@@ -823,7 +882,8 @@ f/pointer(s:Screen,ps:L[Spot])>I/io{
   kind:=0
   %p~ps{
     k:=p.l.d.n.kind
-    ?writes(k){kind=1}:{?k=="link" or has(p.l.d.st,"hand"){kind=2}}
+    ?writes(k) or reads(k){kind=1}:{?uses(p.l.d.n) or k=="item"{kind=0}}
+    ?writes(k)==false{?k=="link" or has(p.l.d.st,"hand"){kind=2}}
   }
   ^win.cursor(s.h,kind)
 }
@@ -840,7 +900,7 @@ f/on_down(s0:Screen,x:I,y:I,mods:I)>Screen/io{
   dx:=x-get(p0,1)
   dy:=y-get(p0,2)
   ?now_ms()-get(p0,0)<400 and dx*dx+dy*dy<26{many=get(p0,3)+1}
-  n=pressed_at(n,[now_ms(),x,y,many])
+  n=with_mark(pressed_at(n,[now_ms(),x,y,many]),Mark{on:[] going:false seeks:n.mark.seeks seek:n.mark.seek at:n.mark.at})
   ps:=there(s,x,y)
   on:=last_id(ps)
   #used(ps){
@@ -852,7 +912,7 @@ f/on_down(s0:Screen,x:I,y:I,mods:I)>Screen/io{
       ?k=="choice"{^open(s,p.l.d)}
       ^s
     }
-    None>{^settled(with_now(s,now_at(n,on,"",false,on,"",0)))}
+    None>{^marks_from(settled(with_now(s,now_at(n,on,"",false,on,"",0))),x,y,many)}
   }
 }
 f/open(s:Screen,d:Dressed)>Screen{
@@ -871,9 +931,16 @@ f/choose(s:Screen,i:I)>Screen/io{
 }
 f/on_up(s:Screen,x:I,y:I)>Screen/io{
   n:=s.now
+  m:=n.mark
+  ?m.going{
+    on:=m.on
+    /// it was only a press
+    ?len(on)==4{?get(on,0)==get(on,2) and get(on,1)==get(on,3){on=[]}}
+    n=with_mark(n,Mark{on:on going:false seeks:m.seeks seek:m.seek at:m.at})
+  }
   was:=n.active
   next:=with_now(s,now_at(n,n.hover,n.focus,n.ring,"",n.open,n.at))
-  ?was==""{^s}
+  ?was==""{^next}
   #used(there(s,x,y)){
     Some(p)>{?p.l.d.id==was{^go(next,p.l.d)}}
     None>{_z:=0}
@@ -902,7 +969,7 @@ f/sends(s:Screen,id:S)>Screen/io{
   ^settled(s)
 }
 /// who runs the screen sees where it wants to go: to
-f/follows(s:Screen,to:S)>Screen{^Screen{h:s.h name:str_concat("\x01",to) looks:s.looks state:s.state change:s.change view:s.view far:s.far tree:s.tree laid:s.laid now:s.now then:s.then over:true}}
+f/follows(s:Screen,to:S)>Screen{^Screen{h:s.h name:str_concat("\x01",to) looks:s.looks state:s.state change:s.change view:s.view far:s.far web:s.web tree:s.tree laid:s.laid now:s.now then:s.then over:true}}
 /// "" it was closed, or the address of the link that was pressed
 .f/to(s:Screen)>S{
   ?s.over and str_find(s.name,"\x01")==0{^str_slice(s.name,1,str_len(s.name))}
@@ -959,6 +1026,18 @@ f/on_key(s0:Screen,name0:S,mods:I,typed:S)>Screen/io{
   }
   ?name=="KP_Enter"{name="Return"}
   ?n.open!=""{^key_open(s,name)}
+  ?ctrl==1 and str_lower(name)=="f" or name=="F3" and n.mark.seeks==false{^with_now(s,with_mark(n,Mark{on:[] going:false seeks:true seek:n.mark.seek at:0}))}
+  ?n.mark.seeks{^key_seek(s,name,mods,typed)}
+  e0:=map_or(n.edits,n.focus,0)
+  ?ctrl==1 and len(n.mark.on)==4 and str_lower(name)=="c"{
+    _r:=win.copy(s.h,marked(s))
+    ^s
+  }
+  ?ctrl==1 and e0==0 and str_lower(name)=="a"{
+    ls:=all_lines(s)
+    ?len(ls)==0{^s}
+    ^with_now(s,with_mark(n,Mark{on:[0,0,len(ls)-1,str_len(get(ls,len(ls)-1).text)] going:false seeks:false seek:"" at:0}))
+  }
   ?name=="Tab"{
     all:=all_used(s.laid,[])
     m:=len(all)
@@ -1026,17 +1105,411 @@ f/key_open(s:Screen,name:S)>Screen/io{
   }
 }
 
+/// ---- the text that is seen: to mark it, to copy it and to look for a word
+
+/// one line of it. from: where it begins in the text of its node. top and foot: the rows where it may be seen
+r/Line{n:Node t:Letters text:S x:I y:I w:I from:I top:I foot:I}
+f/reads(k:S)>B{^k=="words" or k=="paragraph" or k=="code" or k=="link" or str_find(k,"title")==0}
+f/lines_in(s:Screen,l:Laid,ox:I,oy:I,top:I,foot:I,out0:L[Line])>L[Line]/io{
+  out:=out0
+  x:=ox+l.x
+  y:=oy+l.y
+  n:=l.d.n
+  t:=l.d.t
+  ?reads(n.kind) and len(l.kids)==0{
+    side:=edges(l.d.st)
+    in:=l.w-side*2
+    ly:=y+get(map_or(l.d.st,"pads",[0,0]),0)+num(l.d.st,"line",0)
+    at:=0
+    %x0~l.lines{
+      w:=win.text_w(s.h,x0,t.size,style_of(t))
+      lx:=x+side
+      ?t.text=="centre"{lx=lx+left(in-w)/2}
+      ?t.text=="end"{lx=lx+left(in-w)}
+      /// where it was cut there was a space, an end of line, or nothing
+      ?at>0 and str_slice(n.text,at,at+str_len(x0))!=x0{at=at+1}
+      out=push(out,Line{n:n t:t text:x0 x:lx y:ly w:w from:at top:top foot:foot})
+      at=at+str_len(x0)
+      ?x0=="" or str_slice(n.text,at,at+1)=="\n"{at=at+1}
+      ly=ly+tall(t)
+    }
+  }
+  off:=0
+  a:=top
+  b:=foot
+  ?has(l.d.st,"moves"){
+    off=gone(s.now,l)
+    a=most([a,y])
+    b=least(b,y+l.h)
+  }
+  %k~l.kids{out=lines_in(s,k,x,y-off,a,b,out)}
+  ^out
+}
+f/all_lines(s:Screen)>L[Line]/io{
+  out:=[]
+  %k~s.laid.kids{out=lines_in(s,k,0,top(s),0,win.height(s.h),out)}
+  ^out
+}
+/// the byte of a line that is nearest to x
+f/byte_at(h:I,l:Line,x:I)>I/io{
+  p:=l.text
+  @p!=""{
+    b:=win.back(p)
+    ?x*2>=l.x*2+win.text_w(h,p,l.t.size,style_of(l.t))+win.text_w(h,b,l.t.size,style_of(l.t)){^str_len(p)}
+    p=b
+  }
+  ^0
+}
+/// the line that is nearest to there, and its byte
+f/place_at(h:I,ls:L[Line],x:I,y:I)>L[I]/io{
+  best:=-1
+  far_:=1000000000
+  %i~range(0,len(ls)){
+    l:=get(ls,i)
+    dy:=most([l.y-y,y-l.y-tall(l.t)+1,0])
+    dx:=most([l.x-x,x-l.x-l.w,0])
+    ?dy*10000+dx<far_{
+      far_=dy*10000+dx
+      best=i
+    }
+  }
+  ?best<0{^[]}
+  ^[best,byte_at(h,get(ls,best),x)]
+}
+/// from the first one to the last one
+f/in_order(on:L[I])>L[I]{
+  ?len(on)<4{^[]}
+  ?get(on,0)>get(on,2) or get(on,0)==get(on,2) and get(on,1)>get(on,3){^[get(on,2),get(on,3),get(on,0),get(on,1)]}
+  ^on
+}
+f/over_lines(h:I,ls:L[Line],on0:L[I],c:S)>I/io{
+  on:=in_order(on0)
+  ?len(on)<4{^0}
+  %i~range(get(on,0),get(on,2)+1){?i<len(ls){
+    l:=get(ls,i)
+    a:=0
+    b:=l.w
+    ?i==get(on,0){a=win.text_w(h,str_slice(l.text,0,get(on,1)),l.t.size,style_of(l.t))}
+    ?i==get(on,2){b=win.text_w(h,str_slice(l.text,0,get(on,3)),l.t.size,style_of(l.t))}
+    y:=most([l.y,l.top])
+    z:=least(l.y+tall(l.t),l.foot)
+    ?b>a and z>y{_r:=win.box(h,f(l.x+a),f(y),f(b-a),f(z-y),0.0,c)}
+  }}
+  ^0
+}
+/// what is marked, as it was written: a text that goes on in another line has no end of line there
+f/text_of(ls:L[Line],on0:L[I])>S{
+  on:=in_order(on0)
+  ?len(on)<4 or get_or(on,2,0)>=len(ls){^""}
+  out:=[]
+  %i~range(get(on,0),get(on,2)+1){
+    l:=get(ls,i)
+    a:=0
+    b:=str_len(l.text)
+    ?i==get(on,0){a=get(on,1)}
+    ?i==get(on,2){b=get(on,3)}
+    out=push(out,str_slice(l.text,a,b))
+    ?i<get(on,2){
+      next:=get(ls,i+1)
+      ?next.from>0{out=push(out,str_slice(l.n.text,l.from+str_len(l.text),next.from))}:{out=push(out,"\n")}
+    }
+  }
+  ^str_join(out,"")
+}
+.f/marked(s:Screen)>S/io{
+  ?len(s.now.mark.on)<4{^""}
+  ^text_of(all_lines(s),s.now.mark.on)
+}
+/// the line and the byte of a place in the text of a node, whose lines begin at i
+f/line_of(ls:L[Line],i:I,at:I)>L[I]{
+  j:=i
+  @j+1<len(ls) and get(ls,j+1).from>0 and get(ls,j+1).from<=at{j=j+1}
+  ^[j,least(at-get(ls,j).from,str_len(get(ls,j).text))]
+}
+f/found(ls:L[Line],seek:S)>L[L[I]]{
+  out:=[]
+  w:=str_lower(seek)
+  ?w==""{^out}
+  %i~range(0,len(ls)){?get(ls,i).from==0{
+    x:=str_lower(get(ls,i).n.text)
+    at:=0
+    k:=str_find(x,w)
+    @k>=0{
+      a:=line_of(ls,i,at+k)
+      b:=line_of(ls,i,at+k+str_len(w))
+      out=push(out,[get(a,0),get(a,1),get(b,0),get(b,1)])
+      at=at+k+str_len(w)
+      k=str_find(str_slice(x,at,str_len(x)),w)
+    }
+  }}
+  ^out
+}
+f/draw_marks(s:Screen)>I/io{
+  m:=s.now.mark
+  h:=s.h
+  ?len(m.on)<4 and m.seeks==false{^0}
+  ls:=all_lines(s)
+  _r:=over_lines(h,ls,m.on,"#1f6feb50")
+  ?m.seeks==false{^0}
+  all:=found(ls,m.seek)
+  %i~range(0,len(all)){
+    c:="#ffd60a60"
+    ?i==m.at{c="#ff8c0090"}
+    _r=over_lines(h,ls,get(all,i),c)
+  }
+  t:=letters()
+  x:=left(win.width(h)-300)
+  _r=shadow(h,x,8,288,40,8,[16,"#00000040"])
+  _r=win.box(h,f(x),8.0,288.0,40.0,8.0,"#ffffff")
+  _r=ring(h,x,8,288,40,8,1,"#8a919c")
+  says:="0"
+  ?len(all)>0{says=str_join([str_int(m.at+1)," of ",str_int(len(all))],"")}
+  w:=win.text_w(h,says,14,0)
+  _r=win.text(h,f(x+276-w),f(text_top(h,t,16)),says,14,0,"#5b6470")
+  shown_:=m.seek
+  @win.text_w(h,shown_,16,0)>250-w and shown_!=""{shown_=str_slice(shown_,1,str_len(shown_))}
+  ?shown_==""{_r=win.text(h,f(x+12),f(text_top(h,t,16)),"Find",16,0,"#8a919c")}:{_r=win.text(h,f(x+12),f(text_top(h,t,16)),shown_,16,0,"#1c2024")}
+  ^win.box(h,f(x+13+win.text_w(h,shown_,16,0)),18.0,1.0,20.0,0.0,"#1c2024")
+}
+/// to the n-th one that it finds, and that one is seen
+f/seek_at(s:Screen,seek:S,i0:I)>Screen/io{
+  ls:=all_lines(s)
+  all:=found(ls,seek)
+  i:=i0
+  ?i>=len(all){i=0}
+  ?i<0{i=left(len(all)-1)}
+  next:=with_now(s,with_mark(s.now,Mark{on:[] going:false seeks:true seek:seek at:i}))
+  ?len(all)==0{^next}
+  l:=get(ls,get(get(all,i),0))
+  ?l.y>=50 and l.y+tall(l.t)<win.height(s.h)-8{^next}
+  d:=gone(s.now,s.laid)
+  ^with_now(next,down_at(next.now,"",least(left(d+l.y-win.height(s.h)/3),left(s.laid.whole-s.laid.h))))
+}
+f/key_seek(s:Screen,name:S,mods:I,typed:S)>Screen/io{
+  m:=s.now.mark
+  ?name=="Escape"{^with_now(s,with_mark(s.now,unmarked()))}
+  ?name=="Return" or name=="F3"{
+    ?mods-mods/2*2==1{^seek_at(s,m.seek,m.at-1)}
+    ^seek_at(s,m.seek,m.at+1)
+  }
+  ?name=="BackSpace"{^seek_at(s,win.back(m.seek),0)}
+  ?typed!="" and mods/2-mods/4*2==0 and typed>=" "{^seek_at(s,str_concat(m.seek,typed),m.at)}
+  ^s
+}
+f/marks_from(s:Screen,x:I,y:I,many:I)>Screen/io{
+  ls:=all_lines(s)
+  p:=place_at(s.h,ls,x,y)
+  m:=s.now.mark
+  on:=[]
+  ?len(p)==2{
+    i:=get(p,0)
+    b:=get(p,1)
+    on=[i,b,i,b]
+    text:=get(ls,i).text
+    ?many==2{
+      a:=b
+      @a>0 and str_slice(text,a-1,a)!=" "{a=a-1}
+      @b<str_len(text) and str_slice(text,b,b+1)!=" "{b=b+1}
+      on=[i,a,i,b]
+    }
+    ?many>=3{on=[i,0,i,str_len(text)]}
+  }
+  ^with_now(s,with_mark(s.now,Mark{on:on going:many==1 and len(on)==4 seeks:m.seeks seek:m.seek at:m.at}))
+}
+f/marks_to(s:Screen,x:I,y:I)>Screen/io{
+  m:=s.now.mark
+  p:=place_at(s.h,all_lines(s),x,y)
+  ?len(p)<2 or len(m.on)<4{^s}
+  ^with_now(s,with_mark(s.now,Mark{on:[get(m.on,0),get(m.on,1),get(p,0),get(p,1)] going:true seeks:m.seeks seek:m.seek at:m.at}))
+}
+
+/// ---- what a page waits for
+
+f/lyn_of()>S/io,fs{
+  me:=sys.full("/proc/self/exe")
+  ?sys.base(me)=="lyn" or sys.base(me)=="lyn.exe"{^me}
+  %d~str_split(env_get("PATH"),":"){
+    p:=sys.join(d,"lyn")
+    ?d!="" and sys.can_run(p){^p}
+  }
+  ^""
+}
+/// the server of a page: lyn://example.org/a/b.lyn has https://example.org. lyn:// is https; in this same computer it is http, as nobody is in between
+.f/web_of(x:S)>S{
+  rest:=str_slice(x,6,str_len(x))
+  host:=get(http.address(str_concat("https://",rest)),1)
+  ?host=="localhost" or host=="127.0.0.1" or host=="::1"{^str_concat("http://",rest)}
+  ^str_concat("https://",rest)
+}
+f/remote(x:S)>B{^str_find(x,"lyn://")==0}
+/// where it is: a page of a server asks only that server. One of this computer may ask any. "" it may not
+f/address(from:S,way:S)>S{
+  %i~range(0,str_len(way)){?str_slice(way,i,i+1)<="\x20" or str_slice(way,i,i+1)>"\x7e"{^""}}
+  ?remote(from)==false{
+    ?str_find(way,"https://")==0 or str_find(way,"http://")==0{^way}
+    ^""
+  }
+  ?str_contains(way,"://") or str_find(way,"//")==0 or way==""{^""}
+  parts:=str_split(from,"/")
+  n:=len(parts)-1
+  ?str_find(way,"/")==0{n=3}
+  base:=str_join(list_slice(parts,0,n),"/")
+  ?str_find(way,"/")==0{^web_of(str_concat(base,way))}
+  ^web_of(str_join([base,way],"/"))
+}
+/// a picture beside a page of this computer, that runs as any program of its owner
+f/beside(from:S,way:Tn[S])>V[S,path]{
+  ?from=="" or str_find(way,"/")==0{^way}
+  ^sys.join(sys.dir(from),way)
+}
+/// 0 when it is not a picture that we read
+f/picture(file:V[S,path])>I/io,fs{
+  ?sys.there(file)==false or sys.is_dir(file){^0}
+  ^px_load(file)
+}
+f/pictures_in(n:Node,out0:L[S])>L[S]{
+  out:=out0
+  ?n.kind=="image"{out=push(out,n.text)}
+  %k~n.kids{out=pictures_in(k,out)}
+  ^out
+}
+f/web_with(w:Web,works:L[Work],pics:M[S,I])>Web{^Web{from:w.from wants:w.wants asks:w.asks works:works pics:pics}}
+f/has_work(ws:L[Work],key:S)>B{
+  %w~ws{?w.ask.key==key{^true}}
+  ^false
+}
+/// it is left. Who answered with a picture ends by itself when its input does, and takes its file away
+f/ends_work(w:Work,answered:B)>I/io{
+  ?w.pid>0{
+    _r:=proc.close(w.in)
+    _r=proc.close(w.out)
+    ?answered{_r=proc.ended(w.pid)}:{_r=proc.stop(w.pid)}
+  }
+  ^0
+}
+/// a file that we made for an answer
+f/ours(x:Tn[S])>V[S,path]{
+  ?str_contains(x,"/lyn_ask")==false or str_contains(x,".."){^""}
+  ^x
+}
+/// pid: of who asks, 0 when it was answered, -1 when it only waits
+f/starts_work(from:S,a:Ask)>Work/io,fs{
+  none:=Work{ask:a pid:-1 in:-1 out:-1 file:"" since:now_ms()}
+  ?a.how=="wait"{^none}
+  to:=address(from,a.way)
+  lyn:=lyn_of()
+  ?to=="" or lyn==""{^none}
+  method:="GET"
+  ?a.how=="tell"{method="POST"}
+  file:=sys.join(sys.own_tmp("lyn_ask"),str_join([str_int(sys.pid()),str_int(now_ms()),str_int(random_int(1,1000000000))],"_"))
+  p:=proc.start([lyn,sys.join(env_get("LYN_ROOT"),"tools/page_ask.lyn"),method,to,file,a.how],sys.environment(),0)
+  ?get(p,0)<0{^none}
+  ?a.how=="tell"{_ok:=proc.write(get(p,1),a.body)}
+  in:=get(p,1)
+  /// who brings a picture has it in a file until its input ends, and then there is no file
+  ?a.how!="image"{
+    _r:=proc.close(in)
+    in=-1
+  }
+  ^Work{ask:a pid:get(p,0) in:in out:get(p,2) file:file since:now_ms()}
+}
+/// begins what is new, leaves what nobody waits for any more, and gives to the page what came, one after the other. It does not wait
+.f/work(s0:Screen)>Screen/io,fs{
+  s:=s0
+  turns:=0
+  more:=true
+  @more and turns<64{
+    more=false
+    turns=turns+1
+    w:=s.web
+    works:=[]
+    pics:=w.pics
+    seen:=pictures_in(s.tree,[])
+    keys_:=list_map(w.asks,|a|a.key)
+    %x~w.works{
+      stays:=str_contains_any(keys_,x.ask.key) or x.ask.how=="image" and str_contains_any(seen,x.ask.way)
+      ?stays{works=push(works,x)}:{_r:=ends_work(x,false)}
+    }
+    %a~w.asks{?has_work(works,a.key)==false{works=push(works,starts_work(w.from,a))}}
+    came:=false
+    %way~seen{?map_or(pics,way,-1)<0{
+      key:=str_concat("\x03",way)
+      ?has_work(works,key)==false{
+        ?remote(w.from) or address("",way)!=""{works=push(works,starts_work(w.from,Ask{key:key how:"image" way:way body:"" ms:0 act:|_a|0}))}:{
+          pics=map_set(pics,way,picture(beside(w.from,way)))
+          came=true
+        }
+      }
+    }}
+    s=with_web(s,web_with(w,works,pics))
+    ?came{s=placed(with_laid(s,empty()))}
+    i:=0
+    @i<len(works) and more==false{
+      x:=get(works,i)
+      done_:=""
+      text:=""
+      status:=0
+      ?x.ask.how=="wait"{?now_ms()-x.since>=x.ask.ms{done_="again"}}:{
+        ?x.pid==-1{
+          done_="yes"
+          text="it may not ask there"
+        }
+        ?x.pid>0{?len(proc.ready([x.out],0))>0{
+          done_="yes"
+          said:=""
+          ?x.ask.how=="image"{said=far.line(x.out,1000,100)}:{said=far.whole(x.out,10000,8388608)}
+          k:=str_find(str_concat(said,"\n"),"\n")
+          status=sys.int_or(str_slice(said,0,k),0)
+          text=str_slice(said,least(k+1,str_len(said)),str_len(said))
+          ?status==0 and text==""{text="it did not answer"}
+        }}
+      }
+      ?done_!=""{
+        more=true
+        now:=Work{ask:x.ask pid:0 in:-1 out:-1 file:"" since:now_ms()}
+        left_:=list_set(works,i,now)
+        ?x.ask.how=="image"{
+          img:=0
+          ?status==200{img=picture(ours(x.file))}
+          s=with_web(s,web_with(w,left_,map_set(pics,x.ask.way,img)))
+          s=placed(with_laid(s,empty()))
+        }:{
+          s=with_web(s,web_with(w,left_,pics))
+          s=happens(s,str_concat("\x02",x.ask.key),json_stringify([status,text]))
+        }
+        _r:=ends_work(x,true)
+      }
+      i=i+1
+    }
+  }
+  ^s
+}
+f/str_contains_any(xs:L[S],x:S)>B{
+  %y~xs{?y==x{^true}}
+  ^false
+}
+f/with_laid(s:Screen,l:Laid)>Screen{^Screen{h:s.h name:s.name looks:s.looks state:s.state change:s.change view:s.view far:s.far web:s.web tree:s.tree laid:l now:s.now then:s.then over:s.over}}
+/// until when nobody has to look: ms, and less when something may come
+f/patience(s:Screen,ms:I)>I/io{
+  out:=ms
+  %x~s.web.works{
+    ?x.pid>0{out=least(out,10)}
+    ?x.ask.how=="wait"{out=least(out,left(x.ask.ms-now_ms()+x.since))}
+  }
+  ^out
+}
+
 /// ---- the window
 
 /// until it is closed, or somebody presses a link: screen.to says where
-.f/live(s0:Screen)>Screen/io{
-  s:=s0
+.f/live(s0:Screen)>Screen/io,fs{
+  s:=work(s0)
   r:=paint(s)
   @s.over==false{
     /// a field that gets the keys has a mark that comes and goes
     ms:=60000
     ?map_or(s.now.edits,s.now.focus,0)!=0{ms=530}
-    e:=win.next(s.h,ms)
+    e:=win.next(s.h,patience(s,ms))
     /// all that waits goes together, and it is drawn once
     k:=0
     @e!="" and s.over==false and k<64{
@@ -1045,9 +1518,17 @@ f/key_open(s:Screen,name:S)>Screen/io{
       k=k+1
     }
     ?e!="" and s.over==false{s=step(s,e)}
-    ?s.over==false{r=paint(s)}
+    ?s.over==false{
+      s=work(s)
+      r=paint(s)
+    }
   }
-  ^s
+  ^leave(s)
+}
+/// nobody waits for its answers any more
+.f/leave(s:Screen)>Screen/io{
+  %x~s.web.works{_r:=ends_work(x,false)}
+  ^with_web(s,web_with(s.web,[],s.web.pics))
 }
 .f/run(a:App)>I/io,fs{
   h:=win.open(a.name,900,640,0)

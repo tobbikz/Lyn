@@ -1,0 +1,34 @@
+// Notes, and all of it is Lyn: lyn examples/page_notes_server.lyn notes.txt 8080, and then lyn page lyn://127.0.0.1:8080/notes_page.lyn
+import serve
+import sys
+
+// a note is one line of at most 1000 bytes: the rest of its lines go in that one
+fn one_line(text) { return str_slice(str_replace(str_trim(text), "\n", " "), 0, 1000) }
+
+fn main() {
+    a = args()
+    if len(a) < 2 {
+        print("lyn examples/page_notes_server.lyn FILE PORT")
+        return
+    }
+    file = a[0]
+    if sys.there(file) == false { write_file(file, "") }
+    here = sys.join(env_get("LYN_ROOT"), "examples")
+    text = read_file(sys.join(here, "page_notes.lyn"))
+    switch serve.open(sys.int_or(a[1], 8080)) {
+        case Ok(s) {
+            serve.run(s, [
+                serve.on("GET", "/notes_page.lyn", (q) => serve.page(q, text)),
+                serve.on("GET", "/notes.png", (q) => serve.file("image/png", sys.join(here, "page_notes.png"))),
+                serve.on("GET", "/notes", (q) => serve.text(200, read_file(file))),
+                serve.on("POST", "/notes", (q) => {
+                    note = one_line(q.body)
+                    if note == "" { return serve.text(400, "an empty note\n") }
+                    write_file(file, read_file(file) + note + "\n")
+                    return serve.text(200, "")
+                })
+            ])
+        }
+        case Err(e) { print(e) }
+    }
+}

@@ -51,6 +51,7 @@ A program that has its page inside calls `screen.run(app())`.
 | places | `box` `body` `header` `footer` `section` `menu` `list` `item` |
 | texts | `text` `words` `paragraph` `title(level,..)` `code` `table` |
 | what somebody uses | `button` `field` `secret` `area` `check` `choice` `form` `send` `link` |
+| a picture | `image(way,says,looks)`, a PNG of its server or of its folder. With one side said, the other one keeps its shape |
 | the same node, and | `keyed(key,n)` which one it is among its brothers · `called(name,n)` its name for who does not see it · `pressed(act,n)` what it does |
 
 What is in a place goes one thing below the other, and with `row()` one beside the other.
@@ -59,7 +60,7 @@ A text is always a text: `<b>` is seen as `<b>`, as nobody reads it as something
 
 `button`, `check`, `form` and `pressed` take an act. `field`, `secret`, `area` and `choice` take a function that gets what is written and gives the act. One of these that says nothing of its colours, its line or its room has plain ones.
 
-The keys work too: Tab and Shift+Tab, Enter, the space, the arrows, Page Up and Page Down, Home and End. In a field, also Ctrl+C, X, V, A, Z and Y.
+The keys work too: Tab and Shift+Tab, Enter, the space, the arrows, Page Up and Page Down, Home and End. In a field, also Ctrl+C, X, V, A, Z and Y. A text that is not in a field is marked with the mouse, or all of it with Ctrl+A, and Ctrl+C copies it as it was written. Ctrl+F looks for a word: Enter goes to the next one and Escape ends.
 
 ## How it looks
 
@@ -114,6 +115,53 @@ fn main() {
 
 That page is a program that somebody else wrote, so it runs as a [guest](GUEST.md): the kernel gives it no files and no net, and it has 512 MB of memory. It is one file, with modules of Lyn only. A link of it goes to a page of the same server or to another `lyn://`, never to a file of this computer.
 
+## Asking the server
+
+A page says what it waits for with each state, in a function beside `change` and `view`:
+
+```easy
+import page
+
+struct State { list<string> notes, string saving, int saved }
+enum Act { Got(Answer), Saved(Answer), Again }
+
+fn change(State s, Act a) {
+    switch a {
+        case Got(r) { return State(split(r.text, "\n"), s.saving, s.saved) }
+        case Saved(r) { return State(s.notes, "", s.saved + 1) }
+        case Again { return State(s.notes, s.saving, s.saved + 1) }
+    }
+}
+
+fn asks(State s) {
+    out = [page.ask("notes {s.saved}", "/notes", (r) => Got(r)), page.wait("every 5 s", 5000, Again)]
+    if s.saving != "" { out = push(out, page.tell("save {s.saved}", "/notes", s.saving, (r) => Saved(r))) }
+    return out
+}
+
+fn view(State s) { return page.list([], list_map(s.notes, (x) => page.item([], [page.words(x, [])]))) }
+
+public fn app() { return page.asking(page.app("Notes", [], State([], "", 0), change, view), asks) }
+```
+
+| | |
+|---|---|
+| `ask(key,way,act)` | what the server has at `way` |
+| `tell(key,way,body,act)` | sends `body` there, with POST |
+| `wait(key,ms,act)` | `act` each time that so many ms go by |
+
+- One whose `key` was not there before begins, and one that is not there any more is left. So nothing is asked twice, and another number in the key asks again.
+- `act` takes an `Answer{status text}` and gives the act. `status` is 0 when there was no answer, and `text` says why. One takes 30 seconds and 8 MB at most.
+- The window goes on meanwhile.
+- A page of a server asks only that server, and any other address is an answer with 0. A page of this computer may ask any `https://` or `http://`.
+
+`examples/page_notes.lyn` and `examples/page_notes_server.lyn` are both sides: notes that are kept in a file, with a picture. `serve.file("image/png","a.png")` is how a server gives a file that is not text.
+
+```sh
+lyn examples/page_notes_server.lyn notes.txt 8080
+lyn page lyn://127.0.0.1:8080/notes_page.lyn
+```
+
 ## And the browsers
 
 A browser only runs JavaScript and WebAssembly, and WebAssembly does not reach the page without JavaScript. So a page of Lyn is not drawn inside of a browser. The two talk by address:
@@ -138,7 +186,7 @@ They are `lyn tests/dogfood/page_screen.lyn 1000` and `50`, and `lyn tests/dogfo
 
 ## What is not here yet
 
-- Asking a server for data from a page, the time, and an address for each part of a page.
-- Pictures, slanted letters, a colour that changes little by little, and what stays at the top while the page moves.
-- Marking with the mouse a text that is not in a field, looking for a word in the page, and what a screen reader needs.
+- An address for each part of a page, and a header of its own in what it asks, as a login with a token needs.
+- JPEG and other pictures, slanted letters, a colour that changes little by little, and what stays at the top while the page moves.
+- What a screen reader needs: it reads nothing of this window.
 - Pages of a server and links `lyn://` in Windows, as only Linux can hold a guest so far. Phones.

@@ -2,13 +2,21 @@ m/far
 i/page
 i/proc
 /// The side of a page that runs in a process of its own (#1258): `lyn page` has the window, and the page has what it knows. Each one says a line of JSON to the
-/// other: the name of a node and what was written in it, and the page after that (docs/PAGE.md).
+/// other: the name of a node and what was written in it, or what was asked and its
+/// answer, and the page after that with what it waits for (docs/PAGE.md).
 ///
 ///   far.answer(app())         until nobody asks
 
 f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 /// a line of fd, without its end; "" when the other side ended, or said nothing in ms. Not more than most bytes
 .f/line(fd:I,ms:I,most:I)>S/io{
+  s:=read_to(fd,ms,most,true)
+  ?s==""{^""}
+  ^str_slice(s,0,str_len(s)-1)
+}
+/// all that fd says until the other side ends; "" when it is more than most bytes, or it waits for more than ms
+.f/whole(fd:I,ms:I,most:I)>S/io{^read_to(fd,ms,most,false)}
+f/read_to(fd:I,ms:I,most:I,one:B)>S/io{
   size:=65536
   b:=ffi_mem(size+1)
   n:=0
@@ -20,11 +28,11 @@ f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
     }:{
       k:=proc.read(fd,b+n,size-n)
       ?k<=0 or n+k>most{
-        n=0
+        ?one or k>0{n=0}
         going=false
       }:{
         n=n+k
-        ?ffi_get(b,n-1,1)==10{going=false}:{?n==size{
+        ?one and ffi_get(b,n-1,1)==10{going=false}:{?n==size{
           more:=ffi_mem(size*2+1)
           _r:=c("memcpy",[more,b,n])
           _r=ffi_free(b)
@@ -37,8 +45,7 @@ f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
   _r:=ffi_put(b,n,1,0)
   s:=ffi_str(b)
   _r=ffi_free(b)
-  ?s==""{^""}
-  ^str_slice(s,0,str_len(s)-1)
+  ^s
 }
 /// who asks is not this page, and has the window. It answers where its errors go: so what the page prints is not an answer, and the reason why it ends is seen in its place
 .f/answer(a:App)>I/io{
@@ -46,19 +53,32 @@ f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
   go:=a.change
   state:=a.state
   tree:=see(state)
-  ok:=proc.write(2,str_concat(json_stringify([a.name,list_map(a.looks,|l|[l.when,l.name,l.value]),page.sent(tree)]),"\n"))
+  asks:=asked(a,state)
+  ok:=proc.write(2,str_concat(json_stringify([a.name,list_map(a.looks,|l|[l.when,l.name,l.value]),page.sent(tree),page.asks_sent(asks)]),"\n"))
   @ok{
     s:=line(0,2000000000,16777216)
     ?s==""{^0}
     q:=json_parse(s)
-    #page.named(tree,"\x1f0",get(q,0)){
-      Some(n)>{%x~page.act_of(n,get(q,1)){
-        state=go(state,x)
-        tree=see(state)
-      }}
+    id:=get(q,0)
+    acts:=[]
+    ?str_find(id,"\x02")==0{
+      x:=json_parse(get(q,1))
+      acts=page.act_for(asks,str_slice(id,1,str_len(id)),Answer{status:get(x,0) text:get(x,1)})
+    }:{#page.named(tree,"\x1f0",id){
+      Some(n)>{acts=page.act_of(n,get(q,1))}
       None>{_z:=0}
+    }}
+    %x~acts{
+      state=go(state,x)
+      tree=see(state)
+      asks=asked(a,state)
     }
-    ok=proc.write(2,str_concat(json_stringify(page.sent(tree)),"\n"))
+    ok=proc.write(2,str_concat(json_stringify([page.sent(tree),page.asks_sent(asks)]),"\n"))
   }
   ^0
+}
+f/asked(a:App,state:Json)>L[Ask]{
+  out:=[]
+  %f~a.asks{out=f(state)}
+  ^out
 }

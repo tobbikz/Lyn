@@ -390,7 +390,7 @@ PORT=8080 DATA=/var/lib/notes.db LOG=/var/log/notes.log CORES=4 ./service
 ## What it does not do
 
 - TLS, HTTP/2 and WebSocket.
-- Bodies with a zero byte, as a picture has: texts of Lyn end there. The client gets a 415.
+- Bodies with a zero byte, as a picture has: texts of Lyn end there. The client gets a 415. To give such a file, `serve.file(kind,path)` sends it as it is.
 
 What it writes about itself, a log, metrics and traces, is in [WATCH.md](WATCH.md).
 

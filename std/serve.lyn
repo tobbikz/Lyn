@@ -103,6 +103,26 @@ f/tell(x:S)>I/io{
 .f/json(status:I,v:Json)>Reply{^Reply{status:status kind:"application/json" heads:[] body:json_stringify(v) flow:[]}}
 /// the same with one line more before the body, as "Cache-Control: no-store"
 .f/with(r:Reply,line:S)>Reply{^Reply{status:r.status kind:r.kind heads:push(r.heads,line) body:r.body flow:r.flow}}
+/// a file as it is, also one that is not text, as a picture: file("image/png","a.png"). It goes piece by piece, and the connection ends with it. 404 when it is not there
+.f/file(kind:S,path:V[S,path])>Reply/io{
+  a:=sys.look(path,true)
+  ?get(a,0)!=1{^text(404,"there is nothing here\n")}
+  ^Reply{status:200 kind:kind heads:[str_concat("Content-Length: ",str_int(get(a,1)))] body:"" flow:[|out|pour(out,path,get(a,1))]}
+}
+f/pour(out:I,path:V[S,path],size:I)>I/io{
+  fd:=sys.open(path)
+  ?fd<0{^0}
+  b:=ffi_mem(65536)
+  left:=size
+  @left>0{
+    n:=65536
+    ?left<n{n=left}
+    k:=ci("read",[fd,b,n])
+    ?k<1{left=0}:{?net.say_from(g(out,8),b,k,g(g(out,0),104)){left=left-k}:{left=0}}
+  }
+  _a:=sys.close(fd)
+  ^ffi_free(b)
+}
 /// a page of Lyn (docs/PAGE.md): code is the program that it is. `lyn page` gets it, and a browser gets the same address as lyn://, that opens it in Lyn. So
 /// there is no HTML for anybody
 .f/page(q:Asked,code:S)>Reply{
