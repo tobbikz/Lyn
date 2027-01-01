@@ -368,7 +368,7 @@ f/broke(text:S,f:S,bad:S)>S{
   last:=source.fn_last(f)-1
   raw:=get(lines,first)
   cl:=source.code(raw)
-  q:=str_find(cl,")>")
+  q:=source.gives_at(cl)
   b:=q+str_find(str_slice(cl,q,str_len(cl)),"{")
   out:=[]
   i:=0

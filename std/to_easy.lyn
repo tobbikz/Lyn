@@ -322,6 +322,18 @@ f/pattern(p:P)>N/io,ffi{
 f/type(p:P)>S/io,ffi{
   k:=step(p)
   s:=long(k.s)
+  /// Fn(I,S)>B is func<bool(int, string)>
+  ?k.s=="Fn" and takes(p,"(")==true{
+    out:=[]
+    @sees(p,")")==false{
+      out=push(out,type(p))
+      _t:=takes(p,",")
+    }
+    _k:=step(p)
+    _k=wants(p,">")
+    ret:=type(p)
+    ^str_join([s,"<",ret,"(",str_join(out,", "),")>"],"")
+  }
   ?takes(p,"[")==true{
     out:=[]
     @sees(p,"]")==false{

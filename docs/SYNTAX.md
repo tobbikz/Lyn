@@ -25,7 +25,7 @@ Every form of Lyn with one tested example. `tests/dogfood/syntax_reference.lyn` 
 | Result | `Result[T,E]` · `Ok(v)` · `Err(e)` | Open with `#`, `?` or `or_else`. |
 | any type | `f/id[T](x:T)>T` · `r/Box[T]{v:T}` | `--check` keeps what `T` is in each call and in each value ([GENERICS.md](GENERICS.md)). |
 | JSON | `json_read(text,Note)` | `Result[Note,S]`: a value of that type, or what is wrong and where ([JSON.md](JSON.md)). |
-| closure | `\|x\|x+1` · `\|a,b\|{…}` | A value; call it as `g(value)`. |
+| closure | `\|x\|x+1` · `\|a,b\|{…}` | A value; call it as `g(value)`. Its type is `Fn(I,S)>B`: what it takes, and what it gives ([below](#what-a-function-takes-and-gives-fnib)). |
 | List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | `[1,2,3]`, `get(xs, i)`, `get_or(xs, i, other)`, `map_new()`/`map_set`/`map_get`/`map_or`/`keys`, `tensor([...])`/`tensor_get`. `get_or(xs, i, other)` gives `other` when `i` is not in the list. `map_set` gives a map; the map that was passed in stays as it was. `keys(m)` walks the names. There is no `map_del`. |
 | Epistemic | `V[T]` · `Inf[T]` · `Tn[T]` | Verified, Inferred, Tainted. A verifier returns `V[S,use]` (`use` is `path`, `sql`, `shell`, `program`, `html` or `url`). |
 | debug print | `dbg(x)` | Writes the file, the line, the expression and the value to standard error, and gives `x`. Needs `/io`. |
@@ -426,6 +426,48 @@ f/main()>U/io{
 10
 5
 ```
+
+## What a function takes and gives: `Fn(I)>B`
+
+A parameter, a field or a result that is a function says its types as the head of a function does. `Fn()>I` takes nothing, and `Fn(S)>U` gives nothing.
+
+```lyn
+m/gives
+f/twice(g:Fn(I)>I,x:I)>I{^g(g(x))}
+f/add(n:I)>Fn(I)>I{^|x|x+n}
+f/map2[A,B](xs:L[A],f:Fn(A)>B)>L[B]{
+  out:=[]
+  %x~xs{out=push(out,f(x))}
+  ^out
+}
+f/main()>U/io{
+  print(twice(|a|a*3,2))
+  print(twice(add(10),1))
+  print(str_join(map2([1,2],|a|str_int(a)),"-"))
+}
+```
+```text
+18
+21
+1-2
+```
+
+`--check` looks at who calls it and at who gives it:
+
+```text
+lyn: E310: `twice` takes Fn(I)>I as `g`, and here it gets Fn(S)>S (in fn wrong.main) at wrong.lyn:5
+lyn: E310: `twice` takes Fn(I)>I as `g`, and here it gets a function that takes 2 (in fn wrong.main) at wrong.lyn:6
+lyn: 2 mistakes
+```
+
+- `Fn` alone is a function of nobody knows what. What is wrong with it is seen when it runs, as with a value of `json_parse`. A number or a text in its place is refused.
+- A function that takes `F` is not a `Fn(I)>..`, and one that gives an `I` is not a `Fn(..)>F`: write `1.0`.
+- It may be in a list, an Option, a map, an enum or a record: `L[Fn(I)>I]`, `r/Button{name:S act:Fn(S)>U}`. A function in a field gets a name first: `act:=b.act`, and then `act("a")`.
+- The effects are not in the type: who makes a closure, or gives a function as a value, says them in its head.
+- `list_map` and `list_filter` look at the function with what the list has, and what `list_map` gives is a list of what its function gives.
+- While it runs nothing of this is looked at, so it costs nothing.
+
+`tests/dogfood/fn_types.lyn` has 40 programs that are refused and 14 that are right.
 
 ## List, Map and Tensor
 

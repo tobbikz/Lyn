@@ -308,10 +308,31 @@ f/type(c:C)>I/io,ffi{
   b:=0
   ?takes(c,"<")==true{
     a=type(c)
-    ?takes(c,",")==true{b=type(c)}
+    /// func<bool(int, string)>: what it gives, and what it takes
+    ?name=="Fn"{
+      wants(c,"("," after what the function gives, as in `func<int(string)>`")
+      ts:=[]
+      @sees(c,")")==false and kind(c)!=4{
+        ts=push(ts,type(c))
+        ?takes(c,",")==false{break}
+      }
+      wants(c,")"," after what the function takes")
+      b=tuple(c.z,ts)
+    }
+    ?name!="Fn" and takes(c,",")==true{b=type(c)}
     wants(c,">"," after a type")
   }
   ^ty(c.z,1,id(c,name),a,b)
+}
+/// the types of what a function takes, one after another
+f/tuple(z:I,ts:L[I])>I/io,ffi{
+  tup:=0
+  i:=len(ts)
+  @i>0{
+    i=i-1
+    tup=ty(z,1,0,get(ts,i),tup)
+  }
+  ^tup
 }
 /// from the token i, is there a type and then a name? 0, or the place of that name
 /// a word, and not a name between ` `
@@ -327,7 +348,7 @@ f/typed(c:C,i:I)>I/io,ffi{
       s:=get(c.t,j)
       ?s=="<"{deep=deep+1}
       ?s==">"{deep=deep-1}
-      ?tk(z,j,0)!=1 and s!="<" and s!=">" and s!=","{^0}
+      ?tk(z,j,0)!=1 and s!="<" and s!=">" and s!="," and s!="(" and s!=")"{^0}
       j=j+1
     }
   }
@@ -927,7 +948,15 @@ f/say(c:C,t:I)>S/io,ffi{
   }
   a:=tg(c.z,root(c.z,t),2)
   b:=tg(c.z,root(c.z,t),3)
-  ?a==0 or n=="Fn"{^long(n)}
+  ?a==0{^long(n)}
+  ?n=="Fn"{
+    ts:=[]
+    @b>0{
+      ts=push(ts,say(c,tg(c.z,b,2)))
+      b=tg(c.z,b,3)
+    }
+    ^str_join([long(n),"<",say(c,a),"(",str_join(ts,", "),")>"],"")
+  }
   ?b==0{^str_join([long(n),"<",say(c,a),">"],"")}
   ^str_join([long(n),"<",say(c,a),", ",say(c,b),">"],"")
 }
@@ -940,8 +969,20 @@ f/tstr(c:C,t:I)>S/io,ffi{
   }
   a:=tg(c.z,root(c.z,t),2)
   b:=tg(c.z,root(c.z,t),3)
-  ?a==0 or n=="Fn"{^n}
+  ?a==0{^n}
   x:=tstr(c,a)
+  ?n=="Fn"{
+    /// when something of it is not known, it is a function and no more
+    ts:=[]
+    @b>0{
+      y:=tstr(c,tg(c.z,b,2))
+      ?y==""{x=""}
+      ts=push(ts,y)
+      b=tg(c.z,b,3)
+    }
+    ?x==""{^n}
+    ^str_join([n,"(",str_join(ts,","),")>",x],"")
+  }
   ?x==""{^""}
   ?b==0{^str_join([n,"[",x,"]"],"")}
   y:=tstr(c,b)
@@ -1091,6 +1132,24 @@ f/read_type(c:C,s:S)>I/io,ffi{
     ?w(z,k)==0{u(z,k,anew(c))}
     ^w(z,k)
   }
+  ?str_find(s,"Fn(")==0{
+    ts:=[]
+    deep:=0
+    from:=3
+    i:=3
+    @i<str_len(s){
+      ch:=str_slice(s,i,i+1)
+      ?ch=="[" or ch=="("{deep=deep+1}
+      ?deep==0 and (ch=="," or ch==")"){
+        ?i>from{ts=push(ts,read_type(c,str_slice(s,from,i)))}
+        from=i+1
+        ?ch==")"{break}
+      }
+      ?ch=="]" or ch==")"{deep=deep-1}
+      i=i+1
+    }
+    ^ty(z,1,id(c,"Fn"),read_type(c,str_slice(s,i+2,str_len(s))),tuple(z,ts))
+  }
   k:=str_find(s,"[")
   ?k<0{
     t:=con(c,s)
@@ -1120,7 +1179,9 @@ f/heads(c:C,n:I,head:S,name:S)>I/io,ffi{
   _i:=u(z,14,0)
   _i:=u(z,15,0)
   _i:=u(z,16,0)
+  /// its own > is not after a ): that one is of a Fn(I)>S
   k:=str_find(head,">")
+  @k>0 and str_slice(head,k-1,k)==")"{k=k+1+str_find(str_slice(head,k+1,str_len(head)),">")}
   ps:=[]
   ?k>0{ps=str_split(str_slice(head,0,k),";")}
   tail:=str_slice(head,k+1,str_len(head))
@@ -1577,18 +1638,12 @@ f/call(c:C,n:I)>I/io,ffi{
   /// a closure
   t:=typ(c,f)
   ret:=anew(c)
-  tup:=0
   ts:=[]
   @a>0{
     ts=push(ts,nd(z,a,6))
     a=nd(z,a,7)
   }
-  j:=len(ts)
-  @j>0{
-    j=j-1
-    tup=ty(z,1,0,get(ts,j),tup)
-  }
-  ?unify(c,t,ty(z,1,id(c,"Fn"),ret,tup))==false{fail(c,tok_of(z,f),str_join(["this is a ",say(c,t),", and it is called as a function"],""))}
+  ?unify(c,t,ty(z,1,id(c,"Fn"),ret,tuple(z,ts)))==false{fail(c,tok_of(z,f),str_join(["this is a ",say(c,t),", and it is called as a function"],""))}
   ^ret
 }
 /// the head of a function as a text, and the names of its types that are any type
@@ -1616,7 +1671,7 @@ f/letters(head:S,any:L[S])>S{
   %x~any{
     ?k<3{
       out:=[]
-      %w~str_split(str_replace(str_replace(str_replace(str_replace(str_replace(head,"["," [ "),"]"," ] "),";"," ; "),">"," > "),","," , ")," "){
+      %w~str_split(str_replace(str_replace(str_replace(str_replace(str_replace(str_replace(str_replace(head,"["," [ "),"]"," ] "),";"," ; "),">"," > "),","," , "),"("," ( "),")"," ) ")," "){
         ?w==x{out=push(out,str_slice("abc",k,k+1))}:{out=push(out,w)}
       }
       head=str_join(out,"")

@@ -433,7 +433,7 @@ f/asking(sites:L[S],fname:S,e:S,trace:L[S],fit:L[S])>S{
 }
 /// where the { of the body is, on the line of a head
 f/body_brace(cl:S)>I{
-  q:=str_find(cl,")>")
+  q:=source.gives_at(cl)
   ?q<0{^0}
   b:=str_find(str_slice(cl,q,str_len(cl)),"{")
   ?b<0{^str_len(cl)}

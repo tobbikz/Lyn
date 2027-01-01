@@ -185,11 +185,11 @@ then then leaf
 
 | What | Place | What is there |
 |---|---|---|
-| `e/Name{..}` is read: its name and its cases | `src/front/x86_64/fe_surface.S:4026` | `rk_enum_head:` |
-| what each case carries is kept, for the checker | `src/front/x86_64/fe_surface.S:4263` | `rk_case_end:` |
-| a pattern is read: a case, with patterns inside | `src/front/x86_64/fe_surface.S:1686` | `surf_pat_ctor:` |
-| a case that this type does not have, `E328` | `src/front/x86_64/fe_surface.S:11878` | `rk_arm:` |
-| all the cases are there, or `_`, `E327` | `src/front/x86_64/fe_surface.S:12105` | `rk_cases:` |
+| `e/Name{..}` is read: its name and its cases | `src/front/x86_64/fe_surface.S:4116` | `rk_enum_head:` |
+| what each case carries is kept, for the checker | `src/front/x86_64/fe_surface.S:4374` | `rk_case_end:` |
+| a pattern is read: a case, with patterns inside | `src/front/x86_64/fe_surface.S:1726` | `surf_pat_ctor:` |
+| a case that this type does not have, `E328` | `src/front/x86_64/fe_surface.S:12792` | `rk_arm:` |
+| all the cases are there, or `_`, `E327` | `src/front/x86_64/fe_surface.S:13019` | `rk_cases:` |
 | the program runs: does this value look like this pattern? | `src/host/x86_64/jit.S:12322` | `nat_match:` |
 | tests of `Ok`/`Err`, `Some`/`None` and an `e/` with data | `tests/dogfood/results.lyn:11` | `e/Shape{Dot Pt(I) Li(I,S)}` |
 | tests of a case that is not covered | `tests/dogfood/check_each_rule.lyn:58` | `e/Sh{Dot Pt(I)}` |

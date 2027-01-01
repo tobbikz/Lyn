@@ -228,9 +228,9 @@ f/owner(lines:L[S],i:I)>S{
   ^""
 }
 f/effects(t:S)>S{
-  k:=str_find(t,")>")
+  k:=source.gives_at(source.code(t))
   ?k<0{^""}
-  rest:=str_slice(t,k+2,str_len(t))
+  rest:=str_slice(t,k+1,str_len(t))
   s:=str_find(rest,"/")
   ?s<0{^""}
   e:=str_slice(rest,s+1,str_len(rest))

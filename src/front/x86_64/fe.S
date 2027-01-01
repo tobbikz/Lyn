@@ -4921,7 +4921,7 @@ compile_expr:
 	.text
 	.p2align 4
 	.type	parse_ty, @function
-	.globl	parse_ty
+	.globl	parse_ty, parse_ty0, ty_in
 	.pushsection .bss
 	.balign	4
 ty_in:	.skip	4				/* what the last type was a list of, 0 it was none */
