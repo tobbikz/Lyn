@@ -1,0 +1,51 @@
+// expect: texts that are kept while the heap goes past 2 GB: 0 wrong of 450
+// expect: what does not fit ends with E508 and its line: 0 wrong of 20
+// limit: 60
+// #1268: with more than 2 GB in the heap each collection wrote zeros over the table of who has each block, and gave away what was in use: a text was another one, or "", a list
+// did not end, or it was signal 11. It did not need a text of 2 GB. Here the heap goes that far with little memory: each text that is let go is a little longer than the
+// places that are free, so it goes after all of them, and its pages go back to the system.
+m/heap_far
+i/proc
+i/sys
+
+f/long(n:I)>S{
+  s:="0123456789abcdef"
+  @str_len(s)<n{s=str_concat(s,s)}
+  ^str_slice(s,0,n)
+}
+/// a program with 8 MB, or with all there are: does it say that it has no room, at the line 5?
+f/stops(dir:V[S,path],line:S,how:I)>I/io,fs{
+  file:=sys.below(dir,"a.lyn")
+  write_file(file,str_join(["m/a\nf/main()>U/io,fs{\n  s:=\"0123456789abcdef\"\n  %_i~range(0,",get(["16","20"],how/2),"){s=str_concat(s,s)}\n  ",line,"\n  print(\"went on\")\n}\n"],""))
+  env:=[str_concat("LYN_ROOT=",env_get("LYN_ROOT"))]
+  ?how<2{env=push(env,"LYN_MEM_LIMIT=8388608")}
+  ?how-how/2*2==1{env=push(env,"LYN_OPT=0")}
+  got:=str_join(proc.run([sys.full("/proc/self/exe"),file],env,"",30000)," ")
+  ?str_contains(got,"E508: out of memory (in fn a.main) at ") and str_contains(got,"a.lyn:5") and str_contains(got,"went on")==false{^0}
+  print(str_join(["FAIL ",str_int(how)," ",line,": ",str_slice(got,0,300)],""))
+  ^1
+}
+f/main()>U/io,fs{
+  all:=long(450*65536)
+  kept:=[]
+  %k~range(1,451){
+    gone:=str_slice(all,k,k*65536)
+    kept=push(kept,str_concat(str_slice(all,0,40000),str_int(k+str_len(gone)*0)))
+  }
+  bad:=0
+  %k~range(1,451){
+    s:=get(kept,k-1)
+    ?str_slice(s,0,20)!="0123456789abcdef0123" or str_slice(s,40000,40010)!=str_int(k){bad=bad+1}
+  }
+  print(str_join(["texts that are kept while the heap goes past 2 GB: ",str_int(bad)," wrong of 450"],""))
+  dir:=sys.own_tmp("heap_far")
+  defer{_z:=sys.remove_tree(dir)}
+  long_file:=sys.below(dir,"long.txt")
+  write_file(long_file,long(12000000))
+  bad=0
+  lines:=["r:=str_replace(s,\"f\",str_slice(s,0,9000))","r:=str_join([s,s,s,s,s,s,s,s,s],s)","xs:=[] %i~range(0,20000000){xs=push(xs,str_concat(\"n\",str_int(i)))}","m:=map_new() %i~range(0,20000000){m=map_set(m,str_int(i),i)}",str_join(["r:=read_file(\"",long_file,"\")"],""),"%_i~range(0,40){s=str_concat(s,s)}","%_i~range(0,40){s=str_join([s,s],\"\")}","xs:=range(0,90000000000)","r:=str_split(s,\"f\") r=push(r,str_join(r,s))"]
+  %l~lines{bad=bad+stops(dir,l,0)+stops(dir,l,1)}
+  // these ask for more than all of the heap at once
+  bad=bad+stops(dir,get(lines,0),2)+stops(dir,get(lines,0),3)
+  print(str_join(["what does not fit ends with E508 and its line: ",str_int(bad)," wrong of 20"],""))
+}
