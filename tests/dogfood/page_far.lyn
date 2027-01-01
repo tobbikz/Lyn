@@ -1,0 +1,149 @@
+// expect: what a browser gets: 0 wrong
+// expect: [[],[]]
+// expect: [[],[]]
+// expect: a page of a server: 0 wrong
+// expect: a page that is not good: 0 wrong
+// expect: a guest in the easy form: 0 wrong
+// limit: 90
+// #1258: pages of Lyn that a server of Lyn has. A browser gets an address lyn:// and no HTML; `lyn page` gets the program, and runs it where the kernel holds it: it has
+// no files and no net. What it prints is not an answer, and one that breaks says why in its place. page_far.lyn 1000 says how long an act takes with 1000 tasks.
+m/page_far
+i/page
+i/proc
+i/screen
+i/serve
+i/sys
+i/visit
+i/win
+
+f/is(what:S,got:S,want:S)>I/io{
+  ?str_contains(got,want){^0}
+  print(str_join(["FAIL ",what,": there is no ",want," in ",got],""))
+  ^1
+}
+f/told(what:S,bad:I)>I/io{
+  print(str_join([what,": ",str_int(bad)," wrong"],""))
+  ^0
+}
+f/small(act:S)>S{^str_join(["import page\n\nfn change(int s, int a) {\n    ",act,"\n}\n\nfn view(int s) { return page.box([], [page.button(\"more\", 1, []), page.words(\"it is {s}\", [])]) }\n\npublic fn app() { return page.app(\"Small\", [], 0, change, view) }\n"],"")}
+/// its first line is its port
+f/server(dir:V[S,path],tasks:S)>S/io,fs{
+  write_file(sys.below(dir,"tasks.txt"),tasks)
+  write_file(sys.below(dir,"good.txt"),small("return s + a"))
+  write_file(sys.below(dir,"talks.txt"),small("print(\"[[],[]]\")\n    return s + a"))
+  write_file(sys.below(dir,"breaks.txt"),small("return s + 1 / (s - s)"))
+  write_file(sys.below(dir,"writes.txt"),small("write_file(\"/tmp/page_far_was_here\", \"x\")\n    return s + a"))
+  write_file(sys.below(dir,"hides.txt"),"m/hides\ni/page\ni/sys\nf/change(s:I,a:I)>I{^s+a}\nf/look()>S/io{^str_int(sys.mkdir(\"/tmp/page_far_was_here\"))}\nf/view(s:I)>Node{^page.words(str_join([\"it is \",str_int(s)],\"\"),[])}\n.f/app()>App/io{^page.app(\"Hides\",[],0,|s,a|change(s,a+json_parse(look())),|s|page.box([],[page.pressed(5,page.words(str_join([\"it is \",str_int(s)],\"\"),[]))]))}\n")
+  write_file(sys.below(dir,"server.lyn"),"m/server
+i/serve
+f/one(q:Asked)>Reply/io,fs{
+  ws:=[\"tasks\",\"good\",\"talks\",\"breaks\",\"writes\",\"hides\"]
+  %w~ws{?str_contains(q.path,w){^serve.page(q,read_file(str_join([get(args(),0),\"/\",w,\".txt\"],\"\")))}}
+  ^serve.text(404,\"\")
+}
+f/main()>U/io,fs,net{
+  #serve.open(0){
+    Ok(s)>{
+      print(serve.port(s))
+      _r:=serve.run(s,[serve.on(\"GET\",\"/:name\",one)])
+    }
+    Err(e)>{print(e)}
+  }
+}
+")
+  ^sys.join(dir,"server.lyn")
+}
+f/line_of(fd:I)>S/io{
+  b:=ffi_mem(100)
+  n:=proc.read(fd,b,99)
+  _r:=ffi_put(b,n,1,0)
+  ^str_trim(ffi_str(b))
+}
+/// all the texts of a page
+f/texts(n:Node)>S{
+  out:=n.text
+  %k~n.kids{out=str_join([out,texts(k)],"|")}
+  ^out
+}
+/// the page after its button is pressed n times
+f/after(x:S,n:I)>S/io,fs,net,ffi{
+  #visit.open(x,""){
+    Ok(p)>{
+      s:=""
+      %_i~range(0,n){s=texts(visit.asked(p,"\x1f0\x1f0",""))}
+      _r:=visit.done(p)
+      ^s
+    }
+    Err(e)>{^e}
+  }
+}
+f/main()>U/io,fs,net,ffi{
+  bad:=0
+  r:=serve.call([serve.on("GET","/a.lyn",|q|serve.page(q,"m/a"))],"GET","/a.lyn",["Host: example.org:81"],"")
+  bad=bad+is("its address",str_join(r.heads,"\n"),"Location: lyn://example.org:81/a.lyn")+is("nothing else",str_join(["(",r.body,")"],""),"(lyn://example.org:81/a.lyn\n)")
+  r=serve.call([serve.on("GET","/a.lyn",|q|serve.page(q,"m/a"))],"GET","/a.lyn",["Host: example.org","Accept: text/x-lyn"],"")
+  bad=bad+is("its program",str_join([r.kind,r.body]," "),"text/x-lyn; charset=utf-8 m/a")
+  %h~["a\"b","a/b","a b",""]{
+    r=serve.call([serve.on("GET","/a.lyn",|q|serve.page(q,"m/a"))],"GET","/a.lyn",[str_concat("Host: ",h)],"")
+    ?r.status!=400{bad=bad+is(str_concat("a server that is none: ",h),str_int(r.status),"400")}
+  }
+  _t:=told("what a browser gets",bad)
+
+  n:=2
+  ?len(args())>0{n=sys.int_or(get(args(),0),1000)}
+  text:=read_file(sys.join(env_get("LYN_ROOT"),"examples/page_tasks.lyn"))
+  k:=str_find(text,"    tasks = [")
+  rest:=str_slice(text,k,str_len(text))
+  text=str_join([str_slice(text,0,k),"    tasks = list_map(range(1, ",str_int(n+1),"), (i) => Task(i, \"Task {i}\", false))",str_replace(str_slice(rest,str_find(rest,"\n"),str_len(rest)),"\"All\", 3)",str_join(["\"All\", ",str_int(n+1),")"],""))],"")
+  dir:=sys.own_tmp("page_far")
+  me:=sys.full("/proc/self/exe")
+  s:=proc.start([me,server(dir,text),dir],[str_concat("LYN_ROOT=",env_get("LYN_ROOT"))],0)
+  at:=str_join(["lyn://127.0.0.1:",line_of(get(s,2)),"/"],"")
+
+  bad=0
+  #visit.open(str_concat(at,"tasks.lyn"),""){
+    Err(e)>{bad=bad+is("the tasks",e,"a page")}
+    Ok(p)>{
+      one:=screen.new_far(win.headless(900,640),get(p.first,0),page.looks_taken(get(p.first,1)),page.taken(get(p.first,2)),|id,wrote|visit.asked(p,id,wrote))
+      q:=screen.where(one,"What is next?")
+      one=screen.step(one,str_join(["down 1",str_int(get(q,0)),str_int(get(q,1)),"0"]," "))
+      one=screen.step(one,"text <b>\xc3\xb1")
+      one=screen.step(one,"key Return 0")
+      bad=bad+is("it adds",screen.says(one),"\"<b>\xc3\xb1\"")+is("and counts",screen.says(one),str_join(["\"",str_int(n+1)," left\""],""))
+      ?len(args())>0{
+        q=screen.where(one,"Task 3")
+        where:=str_join([" 1",str_int(get(q,0)),str_int(get(q,1)),"0"]," ")
+        t:=now_ms()
+        %_i~range(0,21){
+          one=screen.step(screen.step(one,str_concat("down",str_slice(where,0,str_len(where)))),str_concat("up",where))
+          _r:=screen.paint(one)
+        }
+        print(str_join([str_int(n)," tasks in another process: an act takes ",str_int((now_ms()-t)/21)," ms"],""))
+      }
+      _r:=visit.done(p)
+    }
+  }
+  bad=bad+is("two acts",after(str_concat(at,"good.lyn"),2),"it is 2")+is("what it prints is not an answer",after(str_concat(at,"talks.lyn"),2),"it is 2")
+  _t=told("a page of a server",bad)
+
+  bad=0
+  bad=bad+is("it breaks",after(str_concat(at,"breaks.lyn"),1),"This page is not here|lyn: E5")
+  bad=bad+is("it says that it writes",after(str_concat(at,"writes.lyn"),2),"needs / fs")
+  /// its head says /io, and what it uses would make a folder: the kernel says no
+  bad=bad+is("it makes a folder",after(str_concat(at,"hides.lyn"),1),"it is 4")
+  ?sys.there("/tmp/page_far_was_here"){bad=bad+is("a file","of a page","nothing")}
+  bad=bad+is("there is none",after(str_concat(at,"other.lyn"),2),"answers 404")
+  bad=bad+is("not a name",after(str_concat(at,"a-b.lyn"),2),"is not NAME.lyn")
+  _t=told("a page that is not good",bad)
+  _r:=proc.stop(get(s,0))
+  _z:=sys.remove_tree(dir)
+
+  /// its steps are not those of who reads the easy form
+  bad=0
+  dir=sys.own_tmp("page_far")
+  write_file(sys.below(dir,"easy.lyn"),"print(1 + 1)\n")
+  got:=proc.run([me,"guest","--steps","1000",sys.join(dir,"easy.lyn")],[str_concat("LYN_ROOT=",env_get("LYN_ROOT"))],"",20000)
+  ?str_trim(get(got,1))!="2"{bad=bad+is("it prints",get(got,1),"2")}
+  _z=sys.remove_tree(dir)
+  _t=told("a guest in the easy form",bad)
+}

@@ -1,0 +1,13 @@
+m/page_cmd
+i/proc
+i/sys
+/// page FILE            the page that FILE is, in a window of Lyn (docs/PAGE.md). FILE has .f/app()>App, that gives page.app(name,looks,state,change,view)
+/// page lyn://HOST/WAY  the same with a page of a server. It runs in a process that the kernel holds: no files, no net, and a limit of memory and of time
+/// page --links         from now on a link lyn:// of a browser opens here (Linux)
+///
+/// tools/page_window.lyn does the work, as a program: it has more modules than the image of a command may have
+f/main()>U/io,fs{
+  a:=args()
+  ?len(a)!=1{_x:=sys.fail("page: which one? lyn page FILE, lyn page lyn://HOST/WAY, or lyn page --links")}
+  exit(proc.run_here([sys.full("/proc/self/exe"),sys.join(env_get("LYN_ROOT"),"tools/page_window.lyn"),get(a,0)],sys.environment()))
+}

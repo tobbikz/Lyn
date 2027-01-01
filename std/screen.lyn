@@ -1,0 +1,1091 @@
+m/screen
+i/edit
+i/font
+i/page
+i/win
+/// Draws a page of std/page.lyn in a window of Lyn, and gives it what somebody does: the mouse, the wheel, the keys (docs/PAGE.md, #1258). Lyn says where each thing
+/// goes, its letters and its pixels. There is no browser, HTML, CSS nor JavaScript in it.
+///
+///   screen.run(app())            until its window is closed. 1 when there is no screen
+///
+/// step gives the next screen after an event of std/win.lyn, so a test uses a page with no window: screen.new(win.headless(600,400),app()).
+
+/// what somebody is doing: on what the mouse is, who gets the keys, what is being pressed, which choice is open and on which of its texts, how far each part went down,
+/// the text of each field (std/edit.lyn), and the last press: when, where and how many together
+r/Now{hover:S focus:S ring:B active:S open:S at:I down:M[S,I] edits:M[S,I] press:L[I]}
+/// app: where the page comes from. Its change and view, or who answers for them: far
+r/Screen{h:I name:S looks:L[Look] state:Json change:Fn view:Fn far:L[Fn] tree:Node laid:Laid now:Now then:Now over:B}
+
+/// ---- how a node looks now
+
+/// what goes from a node to those that are in it
+r/Letters{size:I bold:B fixed:B crossed:B ink:S text:S}
+/// a node with its looks: id is its name, need how wide it would be with all the room. was: where it went before, when nothing of it is another thing
+r/Dressed{n:Node id:S st:M[S,L] t:Letters need:I kids:L[Dressed] was:L[Laid] up:Letters}
+/// where it goes, from the corner of what has it. lines: its text. whole: how tall is what is in it. asked: the room that it was told, if it takes all, and how tall at least
+r/Laid{d:Dressed x:I y:I w:I h:I lines:L[S] kids:L[Laid] whole:I asked:L[I]}
+
+f/style_of(t:Letters)>I{
+  s:=0
+  ?t.fixed{s=2}
+  ?t.bold{s=s+1}
+  ^s
+}
+f/inside(id:S,of:S)>B{^of==id or str_find(of,str_concat(id,"\x1f"))==0}
+f/has(st:M[S,L],k:S)>B{#map_get(st,k){Some(_v)>{^true} None>{^false}}}
+f/num(st:M[S,L],k:S,other:I)>I{
+  #map_get(st,k){Some(v)>{^get(v,0)} None>{^other}}
+}
+f/writes(k:S)>B{^k=="field" or k=="secret" or k=="area"}
+/// who may get the keys
+f/uses(n:Node)>B{^len(n.act)>0 and n.kind!="form" or n.kind=="send" or n.kind=="link"}
+/// it says nothing of its colours, its line and the room in it
+f/bare(n:Node)>B{
+  %l~n.looks{%k~["back","ink","line","line_below","pads"]{?l.name==k{^false}}}
+  ^true
+}
+/// one that is bare has these
+f/plain(k:S)>L[Look]{
+  ?k=="button" or k=="send"{^page.looks([page.pads(5,12),page.round(6),page.line(1,"#8a919c"),page.back("#f3f4f6"),page.ink("#1c2024"),page.hover([page.back("#e7e9ed")])])}
+  ?writes(k) or k=="choice"{^page.looks([page.pads(5,8),page.round(6),page.line(1,"#8a919c"),page.back("#ffffff"),page.ink("#1c2024")])}
+  ?k=="link"{^page.ink("#0b57d0")}
+  ^[]
+}
+f/put_looks(st0:M[S,L],ls:L[Look],id:S,now:Now,wide:I)>M[S,L]{
+  st:=st0
+  %l~ls{
+    on:=l.when==""
+    ?on==false{
+      ?l.when=="hover"{on=inside(id,now.hover)}:{?l.when=="focus"{on=now.ring and now.focus==id}:{?l.when=="active"{on=inside(id,now.active)}:{on=wide<=json_parse(l.when)}}}
+    }
+    ?on{
+      ?l.name=="away"{%k~["top","below","side"]{st=map_set(st,k,l.value)}}:{?l.name=="middle"{
+        st=map_set(map_set(map_set(st,"top",l.value),"below",l.value),"middle",[])
+        }:{st=map_set(st,l.name,l.value)}}
+    }
+  }
+  ^st
+}
+/// the same but for what its acts give, that is asked to the tree and not to this
+f/alike(a:Node,b:Node)>B{
+  ?a.kind!=b.kind or a.text!=b.text or a.key!=b.key or a.hint!=b.hint or len(a.kids)!=len(b.kids) or len(a.act)!=len(b.act) or a.looks!=b.looks{^false}
+  %i~range(0,len(a.kids)){?alike(get(a.kids,i),get(b.kids,i))==false{^false}}
+  ^true
+}
+/// somebody is doing something in it
+f/busy(id:S,now:Now)>B{^inside(id,now.hover) or inside(id,now.focus) or inside(id,now.active)}
+/// old: the same node in the page before this, when there is one and the window is as wide. then: what somebody was doing there
+f/dress(h:I,n:Node,id:S,up:Letters,now:Now,wide:I,old:L[Laid],then:Now)>Dressed/io{
+  /// only one with a key is looked at whole: so a page is not read once for each part that is in another one
+  ?n.key!="" and len(old)>0{
+    o:=get(old,0)
+    ?o.d.up==up and busy(id,now)==false and busy(id,then)==false{?alike(o.d.n,n){^Dressed{n:n id:id st:o.d.st t:o.d.t need:o.d.need kids:o.d.kids was:old up:up}}}
+  }
+  st:=map_new()
+  ?bare(n){st=put_looks(st,plain(n.kind),id,now,wide)}
+  st=put_looks(st,n.looks,id,now,wide)
+  size:=up.size
+  bold:=up.bold
+  ?str_find(n.kind,"title")==0{
+    size=get([32,26,21,18,16,14],json_parse(str_slice(n.kind,5,6))-1)
+    bold=true
+  }
+  size=num(st,"size",size)
+  ink:=up.ink
+  ?has(st,"ink"){ink=get(map_or(st,"ink",[]),0)}
+  how:=up.text
+  ?has(st,"text"){how=get(map_or(st,"text",[]),0)}
+  t:=Letters{size:size bold:bold or has(st,"bold") fixed:up.fixed or has(st,"fixed") crossed:up.crossed or has(st,"crossed") ink:ink text:how}
+  ?has(st,"hidden"){^Dressed{n:n id:id st:st t:t need:0 kids:[] was:[] up:up}}
+  kids:=[]
+  before:=map_new()
+  ?len(old)>0{%k~get(old,0).kids{before=map_set(before,k.d.id,[k])}}
+  ?n.kind!="choice"{%i~range(0,len(n.kids)){
+    k:=get(n.kids,i)
+    kid:=page.name_in(id,k,i)
+    kids=push(kids,dress(h,k,kid,t,now,wide,map_or(before,kid,[]),then))
+  }}
+  need:=content(h,n,st,t,kids)+edges(st)*2
+  need=held(st,num(st,"wide",need))
+  ^Dressed{n:n id:id st:st t:t need:need kids:kids was:[] up:up}
+}
+/// what is at each side between its edge and what is in it
+f/edges(st:M[S,L])>I{^get(map_or(st,"pads",[0,0]),1)+num(st,"line",0)}
+f/held(st:M[S,L],w:I)>I{
+  m:=num(st,"wide_most",w)
+  ?w>m{^m}
+  ^w
+}
+f/shown(ks:L[Dressed])>L[Dressed]{^list_filter(ks,|k|has(k.st,"hidden")==false)}
+f/outer(k:Dressed)>I{^k.need+num(k.st,"side",0)*2}
+f/way(st:M[S,L])>S{
+  w:=map_or(st,"way",["column"])
+  ^get(w,0)
+}
+f/most(xs:L[I])>I{
+  m:=0
+  %x~xs{?x>m{m=x}}
+  ^m
+}
+f/sum(xs:L[I])>I{
+  m:=0
+  %x~xs{m=m+x}
+  ^m
+}
+f/content(h:I,n:Node,st:M[S,L],t:Letters,kids:L[Dressed])>I/io{
+  k:=n.kind
+  ?k=="field" or k=="secret"{^180}
+  ?k=="area"{^260}
+  ?k=="check"{^16}
+  ?k=="choice"{^most(list_map(n.kids,|o|win.text_w(h,o.text,t.size,style_of(t))))+20}
+  ?len(n.kids)==0{^most(list_map(str_split(n.text,"\n"),|l|win.text_w(h,l,t.size,style_of(t))))}
+  ks:=shown(kids)
+  needs:=list_map(ks,outer)
+  gaps:=num(st,"gap",0)*(len(ks)-1)
+  ?k=="table"{^sum(columns(ks))}
+  ?way(st)=="row" or k=="line"{^sum(needs)+gaps}
+  ?way(st)=="grid"{
+    c:=get(map_or(st,"way",[]),1)
+    ^most(needs)*c+num(st,"gap",0)*(c-1)
+  }
+  ^most(needs)
+}
+/// how wide each column of a table would be
+f/columns(rows:L[Dressed])>L[I]{
+  out:=[]
+  %r~rows{%i~range(0,len(r.kids)){
+    w:=outer(get(r.kids,i))
+    ?i>=len(out){out=push(out,w)}:{?w>get(out,i){out=list_set(out,i,w)}}
+  }}
+  ^out
+}
+
+/// ---- where each thing goes
+
+/// how tall a line of text is: once and a half its letters
+f/tall(t:Letters)>I{^t.size*3/2}
+/// a text in lines of w, cut at its spaces, and a word that does not fit, where it stops fitting
+f/wrapped(h:I,x:S,t:Letters,w:I)>L[S]/io{
+  out:=[]
+  st:=style_of(t)
+  %l~str_split(x,"\n"){
+    ?win.text_w(h,l,t.size,st)<=w{out=push(out,l)}:{
+      line:=""
+      %word~str_split(l," "){
+        both:=word
+        ?line!=""{both=str_join([line,word]," ")}
+        ?win.text_w(h,both,t.size,st)<=w{line=both}:{
+          ?line!=""{out=push(out,line)}
+          line=word
+          @win.text_w(h,line,t.size,st)>w and str_len(win.back(line))>0{
+            fits:=win.back(line)
+            @win.text_w(h,fits,t.size,st)>w and str_len(win.back(fits))>0{fits=win.back(fits)}
+            out=push(out,fits)
+            line=str_slice(line,str_len(fits),str_len(line))
+          }
+        }
+      }
+      out=push(out,line)
+    }
+  }
+  ^out
+}
+f/moved(l:Laid,x:I,y:I)>Laid{^Laid{d:l.d x:x y:y w:l.w h:l.h lines:l.lines kids:l.kids whole:l.whole asked:l.asked}}
+/// takes all the width of where it is: a place, and a text that has lines. What somebody uses does not
+f/fills(d:Dressed)>B{
+  k:=d.n.kind
+  ?k=="words"{^d.t.text!="start"}
+  ^uses(d.n)==false or len(d.n.kids)>0 and k!="choice"
+}
+/// room: the width that there is for it. all: it takes it. least: how tall it is at least
+f/lay(h:I,d0:Dressed,room:I,all:B,least:I)>Laid/io{
+  d:=d0
+  takes:=0
+  ?all{takes=1}
+  asked:=[room,takes,least]
+  ?len(d.was)>0{
+    o:=get(d.was,0)
+    ?o.asked==asked{^o}
+    /// what was before that is not kept
+    d=Dressed{n:d.n id:d.id st:d.st t:d.t need:d.need kids:d.kids was:[] up:d.up}
+  }
+  st:=d.st
+  k:=d.n.kind
+  w:=d.need
+  ?w>room{w=room}
+  ?all or has(st,"full"){w=room}
+  w=held(st,num(st,"wide",w))
+  ?w<0{w=0}
+  in:=w-edges(st)*2
+  ?in<0{in=0}
+  up:=get(map_or(st,"pads",[0,0]),0)+num(st,"line",0)
+  foot:=num(st,"line_below",0)
+  lines:=[]
+  kids:=[]
+  inner:=0
+  want:=num(st,"tall",most([least,num(st,"tall_least",0)]))-up*2-foot
+  ?k=="field" or k=="secret" or k=="choice"{inner=tall(d.t)}:{?k=="area"{inner=tall(d.t)*4}:{?k=="check"{inner=16}:{?len(d.kids)==0{
+    ?d.n.text!="" or k=="paragraph" or k=="code"{lines=wrapped(h,d.n.text,d.t,in)}
+    inner=len(lines)*tall(d.t)
+    }:{
+      ks:=shown(d.kids)
+      gap:=num(st,"gap",0)
+      kids=[]
+      ?k=="table"{kids=in_table(h,ks,in)}:{?way(st)=="row"{kids=in_rows(h,ks,st,in,gap,want)}:{?way(st)=="grid"{kids=in_grid(h,ks,get(map_or(st,"way",[]),1),in,gap)}:{kids=in_column(h,ks,st,in,gap,want)}}}
+      inner=most(list_map(kids,|x|x.y+x.h+num(x.d.st,"below",0)))
+  }}}}
+  whole:=inner+up*2+foot
+  tall_:=num(st,"tall",most([whole,num(st,"tall_least",0),least]))
+  ^Laid{d:d x:0 y:0 w:w h:tall_ lines:lines kids:list_map(kids,|x|moved(x,x.x+edges(st),x.y+up)) whole:whole asked:asked}
+}
+f/left(x:I)>I{
+  ?x<0{^0}
+  ^x
+}
+f/in_column(h:I,ks:L[Dressed],st:M[S,L],in:I,gap:I,want:I)>L[Laid]/io{
+  level:=has(st,"level")
+  out:=[]
+  y:=0
+  grows:=0
+  %d~ks{
+    side:=num(d.st,"side",0)
+    room:=in-side*2
+    l:=lay(h,d,room,level==false and fills(d),0)
+    x:=side
+    ?level or has(d.st,"middle"){x=side+left(room-l.w)/2}
+    y=y+num(d.st,"top",0)
+    out=push(out,moved(l,x,y))
+    y=y+l.h+num(d.st,"below",0)+gap
+    ?has(d.st,"grow"){grows=grows+1}
+  }
+  extra:=left(want-(y-gap))
+  ?extra==0 or len(ks)==0{^out}
+  ?grows>0{
+    each:=extra/grows
+    add:=0
+    res:=[]
+    %l~out{
+      ?has(l.d.st,"grow"){
+        res=push(res,moved(lay(h,l.d,l.w,true,l.h+each),l.x,l.y+add))
+        add=add+each
+      }:{res=push(res,moved(l,l.x,l.y+add))}
+    }
+    ^res
+  }
+  how:=get(map_or(st,"spread",[""]),0)
+  ?how=="centre"{^list_map(out,|l|moved(l,l.x,l.y+extra/2))}
+  ?how=="apart" and len(out)>1{
+    res:=[]
+    %i~range(0,len(out)){
+      l:=get(out,i)
+      res=push(res,moved(l,l.x,l.y+extra*i/(len(out)-1)))
+    }
+    ^res
+  }
+  ^out
+}
+f/in_rows(h:I,ks:L[Dressed],st:M[S,L],in:I,gap:I,want:I)>L[Laid]/io{
+  ?has(st,"wrap")==false{^in_row(h,ks,st,in,gap,0,want)}
+  out:=[]
+  some:=[]
+  used:=0
+  y:=0
+  %d~ks{
+    ?len(some)>0 and used+gap+outer(d)>in{
+      row:=in_row(h,some,st,in,gap,y,0)
+      %l~row{out=push(out,l)}
+      y=most(list_map(row,|l|l.y+l.h+num(l.d.st,"below",0)))+gap
+      some=[]
+      used=0
+    }
+    ?len(some)>0{used=used+gap}
+    some=push(some,d)
+    used=used+outer(d)
+  }
+  %l~in_row(h,some,st,in,gap,y,0){out=push(out,l)}
+  ^out
+}
+f/in_row(h:I,ks:L[Dressed],st:M[S,L],in:I,gap:I,y:I,want:I)>L[Laid]/io{
+  n:=len(ks)
+  ?n==0{^[]}
+  grows:=len(list_filter(ks,|d|has(d.st,"grow")))
+  fixed:=sum(list_map(list_filter(ks,|d|has(d.st,"grow")==false),outer))+gap*(n-1)
+  sides:=sum(list_map(ks,|d|num(d.st,"side",0)*2))
+  /// when they do not fit, each one that has no width of its own gets less
+  soft:=sum(list_map(list_filter(ks,|d|has(d.st,"grow")==false and has(d.st,"wide")==false),|d|d.need))
+  over:=left(fixed-in)
+  free:=left(in-fixed)
+  ls:=[]
+  nth:=0
+  %d~ks{
+    room:=d.need
+    grow:=has(d.st,"grow")
+    ?grow{
+      /// what does not divide goes to the first ones
+      room=free/grows
+      ?nth<free-free/grows*grows{room=room+1}
+      room=left(room-num(d.st,"side",0)*2)
+      nth=nth+1
+    }:{?over>0 and soft>0 and has(d.st,"wide")==false{room=left(d.need-(over*d.need+soft-1)/soft)}}
+    ls=push(ls,lay(h,d,room,grow,0))
+  }
+  high:=most(push(list_map(ls,|l|num(l.d.st,"top",0)+l.h+num(l.d.st,"below",0)),want))
+  used:=sum(list_map(ls,|l|l.w+num(l.d.st,"side",0)*2))+gap*(n-1)
+  rest:=left(in-used)
+  how:=get(map_or(st,"spread",[""]),0)
+  x:=0
+  ?how=="centre"{x=rest/2}
+  out:=[]
+  %i~range(0,n){
+    l:=get(ls,i)
+    top:=num(l.d.st,"top",0)
+    room:=high-top-num(l.d.st,"below",0)
+    at:=x+num(l.d.st,"side",0)
+    ?how=="apart" and n>1{at=at+rest*i/(n-1)}
+    ?has(st,"level"){out=push(out,moved(l,at,y+top+left(room-l.h)/2))}:{
+      /// all of them are as tall as the tallest
+      ?l.h<room and has(l.d.st,"tall")==false and l.d.n.kind!="check"{l=lay(h,l.d,l.w,true,room)}
+      out=push(out,moved(l,at,y+top))
+    }
+    x=x+l.w+num(l.d.st,"side",0)*2+gap
+  }
+  ^out
+}
+f/in_grid(h:I,ks:L[Dressed],n:I,in:I,gap:I)>L[Laid]/io{
+  w:=left(in-gap*(n-1))/n
+  out:=[]
+  y:=0
+  i:=0
+  @i<len(ks){
+    row:=[]
+    high:=0
+    %j~range(0,n){?i+j<len(ks){
+      d:=get(ks,i+j)
+      l:=lay(h,d,left(w-num(d.st,"side",0)*2),fills(d),0)
+      row=push(row,l)
+      high=most([high,num(d.st,"top",0)+l.h+num(d.st,"below",0)])
+    }}
+    %j~range(0,len(row)){
+      l:=get(row,j)
+      ?fills(l.d){l=lay(h,l.d,l.w,true,high-num(l.d.st,"top",0)-num(l.d.st,"below",0))}
+      out=push(out,moved(l,(w+gap)*j+num(l.d.st,"side",0),y+num(l.d.st,"top",0)))
+    }
+    y=y+high+gap
+    i=i+n
+  }
+  ^out
+}
+f/in_table(h:I,rows:L[Dressed],in:I)>L[Laid]/io{
+  cs:=columns(rows)
+  all:=sum(cs)
+  ?all<1{all=1}
+  ws:=list_map(cs,|c|c*in/all)
+  /// what does not divide is for the last one
+  ?len(ws)>0{ws=list_set(ws,len(ws)-1,get(ws,len(ws)-1)+in-sum(ws))}
+  out:=[]
+  y:=0
+  %r~rows{
+    cells:=[]
+    %i~range(0,len(r.kids)){cells=push(cells,lay(h,get(r.kids,i),get(ws,i),true,0))}
+    high:=most(list_map(cells,|c|c.h))
+    x:=0
+    placed:=[]
+    %c~cells{
+      placed=push(placed,moved(lay(h,c.d,c.w,true,high),x,0))
+      x=x+c.w
+    }
+    out=push(out,Laid{d:r x:0 y:y w:in h:high lines:[] kids:placed whole:high asked:[]})
+    y=y+high
+  }
+  ^out
+}
+
+/// ---- drawing
+
+f/f(x:I)>F{^to_float(x)}
+/// how far down what is in a part went, and no more than there is
+f/gone(now:Now,l:Laid)>I{
+  d:=map_or(now.down,l.d.id,0)
+  m:=left(l.whole-l.h)
+  ?d>m{^m}
+  ^d
+}
+/// from and to: the rows that are seen. What is out of them is not drawn
+f/draw(s:Screen,l:Laid,ox:I,oy:I,from:I,to:I)>I/io{
+  h:=s.h
+  x:=ox+l.x
+  y:=oy+l.y
+  ?y>=to or y+l.h<=from{^0}
+  st:=l.d.st
+  t:=l.d.t
+  k:=l.d.n.kind
+  now:=s.now
+  r:=0
+  round:=num(st,"round",0)
+  ?has(st,"shadow"){r=shadow(h,x,y,l.w,least(l.h,to-y+100),round,map_or(st,"shadow",[]))}
+  ?has(st,"back"){r=win.box(h,f(x),f(y),f(l.w),f(l.h),f(round),get(map_or(st,"back",[]),0))}
+  line:=num(st,"line",0)
+  ?line>0{r=ring(h,x,y,l.w,l.h,round,line,get(map_or(st,"line",[]),1))}
+  foot:=num(st,"line_below",0)
+  ?foot>0{r=win.box(h,f(x),f(y+l.h-foot),f(l.w),f(foot),0.0,get(map_or(st,"line_below",[]),1))}
+  side:=edges(st)
+  up:=get(map_or(st,"pads",[0,0]),0)+line
+  in:=l.w-side*2
+  ?writes(k){r=draw_edit(s,l,x+side,y+up,in,l.h-up*2-foot)}
+  ?k=="check"{r=draw_check(h,l,x,y)}
+  ?k=="choice"{
+    r=win.text(h,f(x+side),f(text_top(h,t,y+up)),cut(h,l.d.n.text,t,in-16),t.size,style_of(t),t.ink)
+    r=arrow(h,x+l.w-side-10,y+l.h/2-2,t.ink)
+  }
+  /// what somebody presses has its text in the middle
+  ly:=y+up
+  how:=t.text
+  ?k=="button" or k=="send"{
+    how="centre"
+    ly=y+up+left(l.h-up*2-foot-len(l.lines)*tall(t))/2
+  }
+  %x0~l.lines{
+    ?ly<to and ly+tall(t)>from and x0!=""{
+      w:=win.text_w(h,x0,t.size,style_of(t))
+      lx:=x+side
+      ?how=="centre"{lx=lx+left(in-w)/2}
+      ?how=="end"{lx=lx+left(in-w)}
+      r=win.text(h,f(lx),f(text_top(h,t,ly)),x0,t.size,style_of(t),t.ink)
+      ?t.crossed{r=win.box(h,f(lx),f(ly+tall(t)*53/100),f(w),f(1+t.size/20),0.0,t.ink)}
+      ?k=="link"{r=win.box(h,f(lx),f(ly+tall(t)*84/100),f(w),1.0,0.0,t.ink)}
+    }
+    ly=ly+tall(t)
+  }
+  ?len(l.kids)>0{
+    ?has(st,"moves") and l.whole>l.h{
+      off:=gone(now,l)
+      r=win.clip(h,f(x),f(y),f(l.w),f(l.h))
+      r=each(s,l,x,y-off,most([from,y]),least(to,y+l.h))
+      r=win.unclip(h)
+      r=bar(h,x+l.w,y,l.h,l.whole,off)
+    }:{r=each(s,l,x,y,from,to)}
+  }
+  ?now.ring and now.focus==l.d.id{r=ring(h,x-3,y-3,l.w+6,l.h+6,round+3,2,"#4c8dff")}
+  ^0
+}
+f/least(a:I,b:I)>I{
+  ?a<b{^a}
+  ^b
+}
+/// what is above is not even looked at one by one: they go down in order, in a column
+f/each(s:Screen,l:Laid,x:I,y:I,from:I,to:I)>I/io{
+  %k~l.kids{_r:=draw(s,k,x,y,from,to)}
+  ^0
+}
+/// where the letters of a line begin, in the middle of it
+f/text_top(h:I,t:Letters,y:I)>I/io{^y+(tall(t)-win.line_h(h,t.size,style_of(t)))/2}
+f/cut(h:I,x:S,t:Letters,w:I)>S/io{
+  ?win.text_w(h,x,t.size,style_of(t))<=w{^x}
+  @x!="" and win.text_w(h,str_concat(x,"…"),t.size,style_of(t))>w{x=win.back(x)}
+  ^str_concat(x,"…")
+}
+/// a line of n inside of its edge
+f/ring(h:I,x:I,y:I,w:I,hh:I,round:I,n:I,c:S)>I/io{
+  m:=f(n-1)/2.0
+  ^win.line_box(h,f(x)+m,f(y)+m,f(w)-m*2.0,f(hh)-m*2.0,f(round),f(n),c)
+}
+f/arrow(h:I,x:I,y:I,c:S)>I/io{
+  %i~range(0,5){_r:=win.box(h,f(x+i),f(y+i),f(9-i*2),1.0,0.0,c)}
+  ^0
+}
+f/draw_check(h:I,l:Laid,x:I,y:I)>I/io{
+  n:=least(l.w,l.h)
+  ?l.d.n.text==""{
+    r:=win.box(h,f(x),f(y),f(n),f(n),f(n/5),"#ffffff")
+    ^ring(h,x,y,n,n,n/5,1,"#767c87")
+  }
+  r:=win.box(h,f(x),f(y),f(n),f(n),f(n/5),"#1f6feb")
+  /// its mark goes down and then up
+  a:=n/4
+  b:=n*3/16
+  %i~range(0,b){r=win.box(h,f(x+a+i),f(y+n/2+i-1),1.0,3.0,0.0,"#ffffff")}
+  %i~range(0,n/2-a/4){r=win.box(h,f(x+a+b+i),f(y+n/2+b-i-1),1.0,3.0,0.0,"#ffffff")}
+  ^r
+}
+/// rings that lie one over the other, and each one is seen less
+f/shadow(h:I,x:I,y:I,w:I,hh:I,round:I,v:L)>I/io{
+  n:=get(v,0)
+  c:=win.rgb(get(v,1))
+  ?n>48{n=48}
+  ?n<1{^0}
+  seen:=c/16777216
+  ink:=c-seen*16777216
+  /// a big one goes by two or by more, and nobody sees it
+  by:=1+n/13
+  i:=0
+  @i<=n{
+    k:=f(n-i)/f(n+1)
+    a:=to_int(f(seen)*k*k+0.5)
+    wide:=by
+    ?i==0{wide=n/2+2}
+    ?a>0{_r:=px_ring(win.surface(h),x-i,y+n/3-i,w+i*2,hh+i*2,round+i,wide,a*16777216+ink)}
+    i=i+by
+  }
+  ^0
+}
+f/bar(h:I,x:I,y:I,hh:I,whole:I,off:I)>I/io{
+  n:=most([hh*hh/whole,24])
+  at:=(hh-n)*off/left(whole-hh)
+  ^win.box(h,f(x-8),f(y+at+2),5.0,f(n-4),2.5,"#00000050")
+}
+f/draw_edit(s:Screen,l:Laid,x:I,y:I,w:I,hh:I)>I/io{
+  n:=l.d.n
+  t:=l.d.t
+  e:=map_or(s.now.edits,l.d.id,0)
+  ?e==0{^0}
+  r:=mem_ints(e,136,t.size,style_of(t))
+  ?n.kind=="secret"{r=edit.p(e,152,1)}
+  k:=ffi_mem(88)
+  ink:=win.rgb(t.ink)
+  hint:=ink-ink/16777216*16777216+130*16777216
+  r=mem_ints(k,0,ink,win.rgb("#1f6feb50"),ink,hint,ink,ink)
+  r=mem_ints(k,48,ink,ink,hint,0)
+  z:=win.line_h(s.h,t.size,style_of(t))
+  on:=s.now.focus==l.d.id
+  blink:=0
+  ?now_ms()/530-now_ms()/1060*2==0 or now_ms()-get(s.now.press,0)<530{blink=1}
+  ?n.kind=="area"{r=edit.paint(e,s.h,x,y,w,hh,0,0,n.hint,k,on,blink)}:{r=edit.paint(e,s.h,x,y+left(hh-z)/2,w,z,0,0,n.hint,k,on,blink)}
+  ^ffi_free(k)
+}
+
+/// ---- who is where
+
+/// a node and where it is in the window
+r/Spot{l:Laid x:I y:I}
+/// from the page to the smallest one that is there
+f/under(s:Screen,l:Laid,ox:I,oy:I,mx:I,my:I,out0:L[Spot])>L[Spot]{
+  x:=ox+l.x
+  y:=oy+l.y
+  ?mx<x or my<y or mx>=x+l.w or my>=y+l.h{^out0}
+  out:=push(out0,Spot{l:l x:x y:y})
+  off:=0
+  ?has(l.d.st,"moves"){off=gone(s.now,l)}
+  /// the last one is over the others
+  i:=len(l.kids)-1
+  @i>=0{
+    more:=under(s,get(l.kids,i),x,y-off,mx,my,out)
+    ?len(more)>len(out){^more}
+    i=i-1
+  }
+  ^out
+}
+f/spot(s:Screen,l:Laid,ox:I,oy:I,id:S)>Option[Spot]{
+  x:=ox+l.x
+  y:=oy+l.y
+  ?l.d.id==id{^Some(Spot{l:l x:x y:y})}
+  off:=0
+  ?has(l.d.st,"moves"){off=gone(s.now,l)}
+  %k~l.kids{?inside(k.d.id,id){^spot(s,k,x,y-off,id)}}
+  ^None
+}
+f/top(s:Screen)>I{^0-gone(s.now,s.laid)}
+f/there(s:Screen,mx:I,my:I)>L[Spot]{
+  out:=[]
+  l:=s.laid
+  /// the page itself goes down, and not its window
+  i:=len(l.kids)-1
+  @i>=0{
+    more:=under(s,get(l.kids,i),0,top(s),mx,my,[])
+    ?len(more)>0{^more}
+    i=i-1
+  }
+  ^out
+}
+f/find(s:Screen,id:S)>Option[Spot]{
+  %k~s.laid.kids{?inside(k.d.id,id){^spot(s,k,0,top(s),id)}}
+  ^None
+}
+/// the last one of them that somebody uses
+f/used(ps:L[Spot])>Option[Spot]{
+  i:=len(ps)-1
+  @i>=0{
+    ?uses(get(ps,i).l.d.n){^Some(get(ps,i))}
+    i=i-1
+  }
+  ^None
+}
+f/all_used(l:Laid,out0:L[S])>L[S]{
+  out:=out0
+  ?uses(l.d.n){out=push(out,l.d.id)}
+  %k~l.kids{out=all_used(k,out)}
+  ^out
+}
+
+/// ---- a screen
+
+f/with_now(s:Screen,n:Now)>Screen{^Screen{h:s.h name:s.name looks:s.looks state:s.state change:s.change view:s.view far:s.far tree:s.tree laid:s.laid now:n then:s.then over:s.over}}
+f/placed(s:Screen)>Screen/io{
+  w:=win.width(s.h)
+  hh:=win.height(s.h)
+  root:=Node{kind:"page" looks:s.looks text:"" hint:"" key:"" kids:[s.tree] act:[]}
+  /// its name is "", so that the one of the page is 0
+  old:=[]
+  ?s.laid.w==w{old=[s.laid]}
+  d:=dress(s.h,root,"",letters(),s.now,w,old,s.then)
+  st:=map_set(map_set(d.st,"wide",[w]),"moves",[])
+  l:=lay(s.h,Dressed{n:d.n id:d.id st:st t:d.t need:w kids:d.kids was:[] up:d.up},w,true,hh)
+  l=Laid{d:l.d x:0 y:0 w:w h:hh lines:[] kids:l.kids whole:l.whole asked:[]}
+  n:=s.now
+  ^Screen{h:s.h name:s.name looks:s.looks state:s.state change:s.change view:s.view far:s.far tree:s.tree laid:l now:Now{hover:n.hover focus:n.focus ring:n.ring active:n.active open:n.open at:n.at down:n.down edits:texts(l,n.edits) press:n.press} then:n over:s.over}
+}
+/// each field has what the page says that is written in it
+f/texts(l:Laid,m0:M[S,I])>M[S,I]/io{
+  m:=m0
+  n:=l.d.n
+  ?writes(n.kind){
+    e:=map_or(m,l.d.id,0)
+    ?e==0{
+      e=edit.make(0)
+      ?n.kind=="area"{_r:=edit.p(e,40,1)}
+      m=map_set(m,l.d.id,e)
+    }
+    ?edit.text(e)!=n.text{_r:=edit.set(e,n.text)}
+  }
+  %k~l.kids{m=texts(k,m)}
+  ^m
+}
+f/still()>Now{^Now{hover:"" focus:"" ring:false active:"" open:"" at:0 down:map_new() edits:map_new() press:[0,0,0,0]}}
+f/letters()>Letters{^Letters{size:16 bold:false fixed:false crossed:false ink:"#1c2024" text:"start"}}
+f/empty()>Laid{^Laid{d:Dressed{n:page.text("") id:"" st:map_new() t:letters() need:0 kids:[] was:[] up:letters()} x:0 y:0 w:0 h:0 lines:[] kids:[] whole:0 asked:[]}}
+.f/new(h:I,a:App)>Screen/io{
+  see:=a.view
+  ^placed(Screen{h:h name:a.name looks:a.looks state:a.state change:a.change view:a.view far:[] tree:see(a.state) laid:empty() now:still() then:still() over:false})
+}
+/// a page that is in another process: far takes the name of a node and what was written in it, and gives the page after that
+.f/new_far(h:I,name:S,ls:L[Look],tree:Node,far:Fn)>Screen/io{^placed(Screen{h:h name:name looks:ls state:0 change:far view:far far:[far] tree:tree laid:empty() now:still() then:still() over:false})}
+/// something happens in the node of that name
+f/happens(s:Screen,id:S,wrote:S)>Screen/io{
+  state:=s.state
+  tree:=s.tree
+  ?len(s.far)>0{
+    f:=get(s.far,0)
+    tree=f(id,wrote)
+  }:{
+    #page.named(tree,"\x1f0",id){
+      Some(n)>{%a~page.act_of(n,wrote){
+        go:=s.change
+        see:=s.view
+        state=go(state,a)
+        tree=see(state)
+      }}
+      None>{^s}
+    }
+  }
+  ^placed(Screen{h:s.h name:s.name looks:s.looks state:state change:s.change view:s.view far:s.far tree:tree laid:s.laid now:s.now then:s.then over:s.over})
+}
+.f/paint(s:Screen)>I/io{
+  h:=s.h
+  r:=win.begin(h)
+  w:=win.width(h)
+  hh:=win.height(h)
+  back:="#ffffff"
+  ?has(s.laid.d.st,"back"){back=get(map_or(s.laid.d.st,"back",[]),0)}
+  r=win.box(h,0.0,0.0,f(w),f(hh),0.0,back)
+  off:=gone(s.now,s.laid)
+  %k~s.laid.kids{r=draw(s,k,0,0-off,0,hh)}
+  ?s.laid.whole>hh{r=bar(h,w,0,hh,s.laid.whole,off)}
+  ?s.now.open!=""{#find(s,s.now.open){
+    Some(p)>{r=draw_open(s,p)}
+    None>{r=0}
+  }}
+  ?win.socket_of(h)==0{^r}
+  ^win.present(h)
+}
+/// where the texts of an open choice are: x, y, width, and how tall each one is
+f/list_at(s:Screen,p:Spot)>L[I]/io{
+  one:=tall(p.l.d.t)+8
+  n:=len(p.l.d.n.kids)
+  y:=p.y+p.l.h+4
+  hh:=win.height(s.h)
+  ?y+n*one+8>hh{y=left(p.y-n*one-12)}
+  ^[p.x,y,most([p.l.w,120]),one]
+}
+f/draw_open(s:Screen,p:Spot)>I/io{
+  a:=list_at(s,p)
+  h:=s.h
+  t:=p.l.d.t
+  ks:=p.l.d.n.kids
+  hh:=len(ks)*get(a,3)+8
+  r:=shadow(h,get(a,0),get(a,1),get(a,2),hh,8,[16,"#00000040"])
+  r=win.box(h,f(get(a,0)),f(get(a,1)),f(get(a,2)),f(hh),8.0,"#ffffff")
+  r=ring(h,get(a,0),get(a,1),get(a,2),hh,8,1,"#c9ced6")
+  %i~range(0,len(ks)){
+    y:=get(a,1)+4+i*get(a,3)
+    ?i==s.now.at{r=win.box(h,f(get(a,0)+4),f(y),f(get(a,2)-8),f(get(a,3)),5.0,"#e3edfd")}
+    r=win.text(h,f(get(a,0)+12),f(text_top(h,t,y+4)),cut(h,get(ks,i).text,t,get(a,2)-24),t.size,style_of(t),"#1c2024")
+  }
+  ^r
+}
+
+/// ---- what somebody does
+
+f/now_at(n:Now,hover:S,focus:S,ring:B,active:S,open:S,at:I)>Now{^Now{hover:hover focus:focus ring:ring active:active open:open at:at down:n.down edits:n.edits press:n.press}}
+f/down_at(n:Now,id:S,to:I)>Now{^Now{hover:n.hover focus:n.focus ring:n.ring active:n.active open:n.open at:n.at down:map_set(n.down,id,to) edits:n.edits press:n.press}}
+f/pressed_at(n:Now,p:L[I])>Now{^Now{hover:n.hover focus:n.focus ring:n.ring active:n.active open:n.open at:n.at down:n.down edits:n.edits press:p}}
+f/word(s:S,i:I)>S{^get_or(str_split(s," "),i,"")}
+f/whole(s:S,i:I)>I{
+  #infer_int(word(s,i)){Some(n)>{^n} None>{^0}}
+}
+f/infer_int(s:S)>Option[I]{
+  ?s=="" or s=="-"{^None}
+  %i~range(0,str_len(s)){?str_contains("-0123456789",str_slice(s,i,i+1))==false{^None}}
+  ^Some(json_parse(s))
+}
+/// the screen after an event of win.next
+.f/step(s:Screen,e:S)>Screen/io{
+  k:=word(e,0)
+  n:=s.now
+  ?k=="close"{^Screen{h:s.h name:s.name looks:s.looks state:s.state change:s.change view:s.view far:s.far tree:s.tree laid:s.laid now:n then:s.then over:true}}
+  ?k=="size"{^placed(s)}
+  ?k=="leave"{^hovers(s,"")}
+  ?k=="move"{^on_move(s,whole(e,1),whole(e,2))}
+  ?k=="down" and whole(e,1)==1{^on_down(s,whole(e,2),whole(e,3),whole(e,4))}
+  ?k=="up" and whole(e,1)==1{^on_up(s,whole(e,2),whole(e,3))}
+  ?k=="wheel"{^on_wheel(s,whole(e,1)*48,whole(e,2),whole(e,3))}
+  ?k=="key"{^on_key(s,word(e,1),whole(e,2),win_typed(s))}
+  ?k=="text"{^on_key(s,"",0,str_slice(e,5,str_len(e)))}
+  ^s
+}
+f/win_typed(s:Screen)>S/io{
+  ?win.socket_of(s.h)==0{^""}
+  ^win.typed(s.h)
+}
+/// does a look of this one, or of one that has it, change with the mouse?
+f/looks_at(s:Screen,id:S,when:S)>B{
+  ?id==""{^false}
+  ^listens(s.laid,id,when)
+}
+f/listens(l:Laid,id:S,when:S)>B{
+  ?l.d.id!="" and inside(l.d.id,id)==false{^false}
+  %k~l.d.n.looks{?k.when==when{^true}}
+  ?bare(l.d.n){%k~plain(l.d.n.kind){?k.when==when{^true}}}
+  %k~l.kids{?listens(k,id,when){^true}}
+  ^false
+}
+f/hovers(s:Screen,id:S)>Screen/io{
+  n:=s.now
+  ?n.hover==id{^s}
+  next:=with_now(s,now_at(n,id,n.focus,n.ring,n.active,n.open,n.at))
+  ?looks_at(s,id,"hover") or looks_at(s,n.hover,"hover"){^placed(next)}
+  ^next
+}
+f/option_at(s:Screen,x:I,y:I)>I/io{
+  #find(s,s.now.open){
+    Some(p)>{
+      a:=list_at(s,p)
+      ?x<get(a,0) or x>=get(a,0)+get(a,2) or y<get(a,1)+4{^-1}
+      i:=(y-get(a,1)-4)/get(a,3)
+      ?i>=len(p.l.d.n.kids){^-1}
+      ^i
+    }
+    None>{^-1}
+  }
+}
+/// the same as placed, when a look changes between what somebody was doing and what does now
+f/settled(s:Screen)>Screen/io{
+  a:=s.then
+  b:=s.now
+  %p~[["hover",a.hover,b.hover],["active",a.active,b.active],["focus",a.focus,b.focus]]{?get(p,1)!=get(p,2){
+    ?looks_at(s,get(p,1),get(p,0)) or looks_at(s,get(p,2),get(p,0)){^placed(s)}
+  }}
+  ^s
+}
+f/last_id(ps:L[Spot])>S{
+  ?len(ps)==0{^""}
+  ^get(ps,len(ps)-1).l.d.id
+}
+f/on_move(s:Screen,x:I,y:I)>Screen/io{
+  n:=s.now
+  ?n.open!=""{
+    i:=option_at(s,x,y)
+    ?i>=0{^with_now(s,now_at(n,n.hover,n.focus,n.ring,n.active,n.open,i))}
+    ^s
+  }
+  /// the text that is being marked
+  ?n.active!="" and n.active==n.focus{
+    e:=map_or(n.edits,n.active,0)
+    ?e!=0{
+      _r:=edit.drag(e,s.h,x,y)
+      ^s
+    }
+  }
+  ps:=there(s,x,y)
+  _c:=pointer(s,ps)
+  ^hovers(s,last_id(ps))
+}
+f/pointer(s:Screen,ps:L[Spot])>I/io{
+  ?win.socket_of(s.h)==0{^0}
+  kind:=0
+  %p~ps{
+    k:=p.l.d.n.kind
+    ?writes(k){kind=1}:{?k=="link" or has(p.l.d.st,"hand"){kind=2}}
+  }
+  ^win.cursor(s.h,kind)
+}
+f/on_down(s0:Screen,x:I,y:I,mods:I)>Screen/io{
+  s:=s0
+  n:=s.now
+  ?n.open!=""{
+    i:=option_at(s,x,y)
+    ?i>=0{^choose(s,i)}
+    ^with_now(s,now_at(n,n.hover,n.focus,n.ring,"","",0))
+  }
+  p0:=n.press
+  many:=1
+  dx:=x-get(p0,1)
+  dy:=y-get(p0,2)
+  ?now_ms()-get(p0,0)<400 and dx*dx+dy*dy<26{many=get(p0,3)+1}
+  n=pressed_at(n,[now_ms(),x,y,many])
+  ps:=there(s,x,y)
+  on:=last_id(ps)
+  #used(ps){
+    Some(p)>{
+      id:=p.l.d.id
+      k:=p.l.d.n.kind
+      s=settled(with_now(s,now_at(n,on,id,false,id,"",0)))
+      ?writes(k){_r:=edit.press(map_or(n.edits,id,0),s.h,x,y,many,mods-mods/2*2)}
+      ?k=="choice"{^open(s,p.l.d)}
+      ^s
+    }
+    None>{^settled(with_now(s,now_at(n,on,"",false,on,"",0)))}
+  }
+}
+f/open(s:Screen,d:Dressed)>Screen{
+  n:=s.now
+  at:=0
+  %i~range(0,len(d.n.kids)){?get(d.n.kids,i).text==d.n.text{at=i}}
+  ^with_now(s,now_at(n,n.hover,d.id,n.ring,"",d.id,at))
+}
+f/choose(s:Screen,i:I)>Screen/io{
+  n:=s.now
+  next:=with_now(s,now_at(n,n.hover,n.focus,n.ring,"","",0))
+  #find(s,n.open){
+    Some(p)>{^happens(next,n.open,get(p.l.d.n.kids,i).text)}
+    None>{^next}
+  }
+}
+f/on_up(s:Screen,x:I,y:I)>Screen/io{
+  n:=s.now
+  was:=n.active
+  next:=with_now(s,now_at(n,n.hover,n.focus,n.ring,"",n.open,n.at))
+  ?was==""{^s}
+  #used(there(s,x,y)){
+    Some(p)>{?p.l.d.id==was{^go(next,p.l.d)}}
+    None>{_z:=0}
+  }
+  ^settled(next)
+}
+/// it was pressed, with the mouse or with a key
+f/go(s:Screen,d:Dressed)>Screen/io{
+  k:=d.n.kind
+  ?writes(k) or k=="choice"{^settled(s)}
+  ?k=="send"{^sends(s,d.id)}
+  ?k=="link"{^follows(s,d.n.hint)}
+  ^happens(s,d.id,"")
+}
+/// the form that has it
+f/sends(s:Screen,id:S)>Screen/io{
+  at:=id
+  @at!=""{
+    parts:=str_split(at,"\x1f")
+    at=str_join(list_slice(parts,0,len(parts)-1),"\x1f")
+    #find(s,at){
+      Some(p)>{?p.l.d.n.kind=="form"{^happens(s,at,"")}}
+      None>{^settled(s)}
+    }
+  }
+  ^settled(s)
+}
+/// who runs the screen sees where it wants to go: to
+f/follows(s:Screen,to:S)>Screen{^Screen{h:s.h name:str_concat("\x01",to) looks:s.looks state:s.state change:s.change view:s.view far:s.far tree:s.tree laid:s.laid now:s.now then:s.then over:true}}
+/// "" it was closed, or the address of the link that was pressed
+.f/to(s:Screen)>S{
+  ?s.over and str_find(s.name,"\x01")==0{^str_slice(s.name,1,str_len(s.name))}
+  ^""
+}
+f/on_wheel(s:Screen,by:I,x:I,y:I)>Screen/io{
+  ps:=there(s,x,y)
+  i:=len(ps)-1
+  /// the smallest one that still has where to go
+  @i>=0{
+    l:=get(ps,i).l
+    ?has(l.d.st,"moves"){
+      d:=gone(s.now,l)
+      to:=least(left(d+by),left(l.whole-l.h))
+      ?to!=d{^with_now(s,down_at(s.now,l.d.id,to))}
+    }
+    i=i-1
+  }
+  d:=gone(s.now,s.laid)
+  ^with_now(s,down_at(s.now,"",least(left(d+by),left(s.laid.whole-s.laid.h))))
+}
+/// the one that gets the keys is seen
+f/shows(s:Screen,id:S)>Screen/io{
+  #find(s,id){
+    Some(p)>{
+      hh:=win.height(s.h)
+      d:=gone(s.now,s.laid)
+      ?p.y<8{^with_now(s,down_at(s.now,"",left(d+p.y-8)))}
+      ?p.y+p.l.h>hh-8{^with_now(s,down_at(s.now,"",d+p.y+p.l.h-hh+8))}
+      ^s
+    }
+    None>{^s}
+  }
+}
+/// how far a key moves the page
+f/key_way(name:S,hh:I,whole:I)>I{
+  ?name=="Page_Down"{^hh*9/10}
+  ?name=="Page_Up"{^0-hh*9/10}
+  ?name=="Down"{^48}
+  ?name=="Up"{^-48}
+  ?name=="End"{^whole}
+  ?name=="Home"{^0-whole}
+  ^0
+}
+f/on_key(s0:Screen,name0:S,mods:I,typed:S)>Screen/io{
+  s:=s0
+  n:=s.now
+  name:=name0
+  back:=mods-mods/2*2
+  ctrl:=mods/2-mods/4*2
+  ?name=="ISO_Left_Tab"{
+    name="Tab"
+    back=1
+  }
+  ?name=="KP_Enter"{name="Return"}
+  ?n.open!=""{^key_open(s,name)}
+  ?name=="Tab"{
+    all:=all_used(s.laid,[])
+    m:=len(all)
+    ?m==0{^s}
+    i:=-1
+    %j~range(0,m){?get(all,j)==n.focus{i=j}}
+    ?back==1{
+      i=i-1
+      ?i<0{i=m-1}
+    }:{
+      i=i+1
+      ?i>=m{i=0}
+    }
+    id:=get(all,i)
+    e:=map_or(n.edits,id,0)
+    ?e!=0{_r:=edit.select(e,0,edit.g(e,16))}
+    ^shows(placed(with_now(s,now_at(n,n.hover,id,true,"","",0))),id)
+  }
+  e:=map_or(n.edits,n.focus,0)
+  #find(s,n.focus){
+    Some(p)>{
+      d:=p.l.d
+      ?writes(d.n.kind)==false{
+        ?name=="Return" or name=="space" or typed==" "{
+          ?d.n.kind=="choice"{^open(s,d)}
+          ^go(s,d)
+        }
+      }:{
+        n=pressed_at(n,[now_ms(),get(n.press,1),get(n.press,2),0])
+        s=with_now(s,n)
+        k:=0
+        low:=""
+        ?ctrl==1{low=str_lower(name)}
+        ?low=="c" or low=="x"{
+          ?d.n.kind!="secret" and edit.sel_b(e)>edit.sel_a(e){
+            _r:=win.copy(s.h,edit.selected(e))
+            ?low=="x"{k=1+edit.cut(e,edit.sel_a(e),edit.sel_b(e))}
+          }
+        }:{?low=="v"{k=1+edit.insert(e,win.paste(s.h))}:{k=edit.key(e,s.h,name,mods,typed)}}
+        ?k==2{^happens(s,d.id,edit.text(e))}
+        ?k==3{^sends(s,d.id)}
+        ?k==1 or low!=""{^s}
+      }
+    }
+    None>{_z:=0}
+  }
+  hh:=win.height(s.h)
+  by:=key_way(name,hh,s.laid.whole)
+  ?by!=0{^with_now(s,down_at(s.now,"",least(left(gone(s.now,s.laid)+by),left(s.laid.whole-s.laid.h))))}
+  ^s
+}
+f/key_open(s:Screen,name:S)>Screen/io{
+  n:=s.now
+  #find(s,n.open){
+    Some(p)>{
+      m:=len(p.l.d.n.kids)
+      ?name=="Escape" or name=="Tab"{^with_now(s,now_at(n,n.hover,n.focus,n.ring,"","",0))}
+      ?name=="Return" or name=="space"{^choose(s,n.at)}
+      at:=n.at
+      ?name=="Down" and at<m-1{at=at+1}
+      ?name=="Up" and at>0{at=at-1}
+      ^with_now(s,now_at(n,n.hover,n.focus,n.ring,"",n.open,at))
+    }
+    None>{^with_now(s,now_at(n,n.hover,n.focus,n.ring,"","",0))}
+  }
+}
+
+/// ---- the window
+
+/// until it is closed, or somebody presses a link: screen.to says where
+.f/live(s0:Screen)>Screen/io{
+  s:=s0
+  r:=paint(s)
+  @s.over==false{
+    /// a field that gets the keys has a mark that comes and goes
+    ms:=60000
+    ?map_or(s.now.edits,s.now.focus,0)!=0{ms=530}
+    e:=win.next(s.h,ms)
+    /// all that waits goes together, and it is drawn once
+    k:=0
+    @e!="" and s.over==false and k<64{
+      s=step(s,e)
+      e=win.next(s.h,0)
+      k=k+1
+    }
+    ?e!="" and s.over==false{s=step(s,e)}
+    ?s.over==false{r=paint(s)}
+  }
+  ^s
+}
+.f/run(a:App)>I/io,fs{
+  h:=win.open(a.name,900,640,0)
+  ?h==0{
+    print("screen: there is no screen here")
+    ^1
+  }
+  _s:=live(new(h,a))
+  _r:=win.close(h)
+  ^0
+}
+
+/// ---- what is seen, as a text: for a test, and for who does not see it
+
+f/told(l:Laid,deep:I,out0:L[S])>L[S]{
+  n:=l.d.n
+  out:=out0
+  line:=[str_join(list_map(range(0,deep),|_i|"  "),""),n.kind," ",str_int(l.x),",",str_int(l.y)," ",str_int(l.w),"x",str_int(l.h)]
+  ?n.text!=""{line=push(push(line," "),json_stringify(n.text))}
+  ?n.hint!=""{line=push(push(line," "),json_stringify(n.hint))}
+  out=push(out,str_join(line,""))
+  %k~l.kids{out=told(k,deep+1,out)}
+  ^out
+}
+.f/says(s:Screen)>S{
+  out:=[]
+  %k~s.laid.kids{out=told(k,0,out)}
+  ^str_join(out,"\n")
+}
+/// the middle of the one that has that text, or that hint: [x,y]; [] when there is none
+.f/where(s:Screen,x:S)>L[I]{^place(s,s.laid,0,top(s),x)}
+f/place(s:Screen,l:Laid,ox:I,oy:I,x:S)>L[I]{
+  ?l.d.n.text==x or l.d.n.hint==x{^[ox+l.x+l.w/2,oy+l.y+l.h/2]}
+  off:=0
+  ?l.d.id!="" and has(l.d.st,"moves"){off=gone(s.now,l)}
+  %k~l.kids{
+    r:=place(s,k,ox+l.x,oy+l.y-off,x)
+    ?len(r)>0{^r}
+  }
+  ^[]
+}

@@ -1,0 +1,25 @@
+// expect: nobody reads it: lyn: E513
+// expect: and with a loop that has no round: 0
+// expect: the same with LYN_OPT=0: true
+// #1258: a to_int whose answer nobody reads still ends in its error, in a loop too. The optimizer took it out, and lyn fuzz found it: 1/0.0 as a whole number gave
+// nothing. One in a loop that has no round says nothing.
+m/to_int_unused
+i/proc
+i/sys
+f/says(n:I,more:L[S])>S/io,fs{
+  dir:=sys.own_tmp("to_int_unused")
+  defer{_z:=sys.remove_tree(dir)}
+  file:=sys.below(dir,"a.lyn")
+  write_file(file,str_join(["m/a\nf/main()>U/io{\n  t:=0\n  %_i~range(0,",str_int(n),"){to_int(1.0/to_float(t))}\n  print(t)\n}\n"],""))
+  r:=proc.run([sys.full("/proc/self/exe"),file],push(more,str_concat("LYN_ROOT=",env_get("LYN_ROOT"))),"",10000)
+  ^str_slice(str_trim(get(r,1)),0,9)
+}
+f/main()>U/io,fs{
+  print(str_concat("nobody reads it: ",says(1,[])))
+  print(str_concat("and with a loop that has no round: ",says(0,[])))
+  print(str_concat("the same with LYN_OPT=0: ",str_int_of(says(1,["LYN_OPT=0"])==says(1,[]))))
+}
+f/str_int_of(b:B)>S{
+  ?b{^"true"}
+  ^"false"
+}

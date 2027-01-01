@@ -1,0 +1,195 @@
+m/visit
+i/far
+i/from_easy
+i/guest
+i/http
+i/page
+i/proc
+i/screen
+i/sys
+i/web
+i/win
+/// Opens pages of Lyn, one after the other, in a window (docs/PAGE.md, #1258): of this computer, or of a server, and then the kernel holds them: no files, no
+/// net, and a limit of memory and of time. Each page runs in a process of its own, and here are its window and what somebody does in it.
+///
+///   #visit.all("lyn://example.org/tasks.lyn"){Ok(_)>{..} Err(e)>{print(e)}}     until the window is closed
+
+/// a page that is open: where it is from, who it is, and what it said first
+r/Visit{from:S o:Open first:Json}
+
+.f/all(where:S)>Result[I,S]/io,fs,net,ffi{
+  at:=open(where,"")?
+  name:=get(at.first,0)
+  h:=win.open(name,900,640,0)
+  ?h==0{
+    _r:=guest.done(at.o)
+    ^Err("page: there is no screen here")
+  }
+  go(h,at)
+  ^Ok(win.close(h))
+}
+/// page after page, in the same window
+f/go(h:I,first:Visit)>U/io,fs,net,ffi{
+  at:=first
+  more:=true
+  @more{
+    here:=at
+    tree:=page.taken(get(at.first,2))
+    _r:=win.title(h,get(at.first,0))
+    s:=screen.live(screen.new_far(h,get(at.first,0),page.looks_taken(get(at.first,1)),tree,|id,wrote|asked(here,id,wrote)))
+    to:=screen.to(s)
+    ?to==""{more=false}:{
+      ?str_find(to,"https://")==0 or str_find(to,"http://")==0{_r=browser(to)}:{
+        #open(to,at.from){
+          Ok(p)>{
+            _r=guest.done(at.o)
+            at=p
+          }
+          Err(e)>{at=Visit{from:at.from o:at.o first:["It did not open",[],page.sent(says(e))]}}
+        }
+      }
+    }
+  }
+  _r:=guest.done(at.o)
+}
+.f/done(p:Visit)>I/io,fs{^guest.done(p.o)}
+/// what there is in place of a page that failed
+f/says(e:S)>Node{^page.box([page.pad(32),page.gap(12),page.wide_most(760)],[page.title(3,"This page is not here",[]),page.code(e,[page.size(14)])])}
+/// a line of what the page answers, or why it ended. What it prints goes on to who called this, without what a terminal would obey
+f/answer(o:Open,ms:I)>S/io{
+  fds:=[o.out,o.err]
+  b:=ffi_mem(4097)
+  s:=""
+  @len(fds)>0{
+    rs:=proc.ready(fds,ms)
+    ?len(rs)==0{fds=[]}
+    %fd~rs{
+      ?fd==o.err{
+        s=far.line(o.err,ms,67108864)
+        fds=[]
+      }:{?len(fds)>0{
+        n:=proc.read(o.out,b,4096)
+        ?n==0{fds=[o.err]}:{
+          _r:=ffi_put(b,n,1,0)
+          _r=sys.put(proc.plain(ffi_str(b)))
+        }
+      }}
+    }
+  }
+  _r:=ffi_free(b)
+  ^s
+}
+.f/asked(p:Visit,id:S,wrote:S)>Node/io{
+  ok:=proc.write(p.o.in,str_concat(json_stringify([id,wrote]),"\n"))
+  s:=""
+  ?ok{s=answer(p.o,10000)}
+  ?str_find(s,"[")!=0{
+    ?s==""{s="It ended, or it did not answer in 10 seconds."}
+    ^says(s)
+  }
+  ^page.taken(json_parse(s))
+}
+f/remote(x:S)>B{^str_find(x,"lyn://")==0}
+/// to: a file or an address, as somebody wrote it in a command, or in a link of the page from
+.f/open(to:S,from:S)>Result[Visit,S]/io,fs,net,ffi{
+  x:=to
+  ?remote(x)==false and from!=""{
+    ?remote(from){
+      parts:=str_split(from,"/")
+      ?str_find(x,"/")==0{x=str_join([str_join(list_slice(parts,0,3),"/"),x],"")}:{x=str_join([str_join(list_slice(parts,0,len(parts)-1),"/"),x],"/")}
+    }:{?str_find(x,"/")!=0{x=sys.join(sys.dir(from),x)}}
+  }
+  ?remote(x){^open_far(x)}
+  here:=file(x)
+  ?here==""{^Err(str_join(["page: ",x," is not NAME.lyn, with a name of letters, numbers and _"],""))}
+  ?from_easy.is_file(here)==false{^Err(str_concat("page: there is no file ",x))}
+  ^open_here(here)
+}
+/// the module that a file is: "" when its name cannot be the one of a module, so it is never a way to another place
+f/name_of(x:Tn[S])>V[S,path]{
+  n:=sys.base(x)
+  ?str_find(n,".lyn")!=str_len(n)-4{^""}
+  ^module_of(str_slice(n,0,str_len(n)-4))
+}
+f/module_of(n:Tn[S])>V[S,path]{
+  ?n=="" or n=="guest" or str_contains("0123456789",str_slice(n,0,1)){^""}
+  %i~range(0,str_len(n)){?str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",str_slice(n,i,i+1))==false{^""}}
+  ^n
+}
+/// a file that a page of this computer says, or who wrote the command: a page here runs as any program of its owner, so it may be any file of pages
+f/file(x:Tn[S])>V[S,path]{
+  ?name_of(x)=="" or str_contains(x,"\n"){^""}
+  ^x
+}
+f/runs(name:S)>S{^str_join(["m/guest\ni/far\ni/",name,"\nf/main()>U/io{_r:=far.answer(",name,".app())}\n"],"")}
+f/began(from:S,o:Open)>Result[Visit,S]/io,fs{
+  s:=answer(o,20000)
+  ?str_find(s,"[")!=0{
+    _r:=guest.done(o)
+    ?s==""{s="it did not begin"}
+    ^Err(str_join(["page: ",from,": ",s],""))
+  }
+  ^Ok(Visit{from:from o:o first:json_parse(s)})
+}
+/// a page of somebody else
+f/open_far(x:S)>Result[Visit,S]/io,fs,net{
+  ?name_of(x)==""{^Err(str_join(["page: ",x," is not NAME.lyn, with a name of letters, numbers and _"],""))}
+  p:=web.fetch("GET",web_of(x),["Accept: text/x-lyn"],"",20000)?
+  ?p.status!=200 or str_len(p.body)>1048576{^Err(str_join(["page: ",x," answers ",str_int(p.status)],""))}
+  o:=guest.open(p.body,name_of(x),runs(name_of(x)),guest.limits(["/io"],1000000000000,536870912,3600000))?
+  ^began(x,o)
+}
+/// lyn:// is https. In this same computer it is http, as nobody is in between
+f/web_of(x:S)>V[S,url]{
+  rest:=str_slice(x,6,str_len(x))
+  host:=get(http.address(str_concat("https://",rest)),1)
+  ?host=="localhost" or host=="127.0.0.1" or host=="::1"{^str_concat("http://",rest)}
+  ^str_concat("https://",rest)
+}
+/// a page of this computer runs as any program of it. Its modules that are beside it go with it
+f/open_here(x:V[S,path])>Result[Visit,S]/io,fs{
+  dir:=sys.join(sys.own_tmp("lyn_page"),str_join([str_int(sys.pid()),str_int(now_ms()),str_int(random_int(1,1000000000))],"_"))
+  ?sys.mkdir(dir)!=0{^Err(str_concat("page: no folder for it: ",dir))}
+  _b:=beside(folder_of(x),name_of(x),dir)
+  main:=sys.join(dir,"guest.lyn")
+  write_file(main,runs(name_of(x)))
+  p:=proc.start_apart([sys.full("/proc/self/exe"),main],[str_concat("LYN_ROOT=",env_get("LYN_ROOT"))],"")
+  ^began(x,Open{pid:get(p,0) in:get(p,1) out:get(p,2) err:get(p,3) dir:dir})
+}
+/// the folder where a file is
+f/folder_of(x:V[S,path])>V[S,path]{^sys.dir(x)}
+f/beside(from:V[S,path],name:V[S,path],dir:V[S,path])>I/io,fs{
+  ?name==""{^0}
+  file:=sys.below(from,str_concat(name,".lyn"))
+  to:=sys.below(dir,str_concat(name,".lyn"))
+  ?sys.there(file) and sys.there(to)==false{
+    text:=read_file(file)
+    write_file(to,text)
+    %l~str_split(text,"\n"){
+      ?str_find(l,"i/")==0{_r:=beside(from,module_of(str_trim(str_slice(l,2,str_len(l)))),dir)}
+      ?str_find(l,"import ")==0{_r:=beside(from,module_of(str_trim(str_slice(l,7,str_len(l)))),dir)}
+    }
+  }
+  ^0
+}
+/// an address of the web goes to the browser of who uses this
+f/browser(to:S)>I/io{
+  %i~range(0,str_len(to)){?str_contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_:/%?&=#~+,;@",str_slice(to,i,i+1))==false{^0}}
+  _p:=proc.run(["xdg-open",to],sys.environment(),"",5000)
+  ^0
+}
+.f/links()>U/io,fs{
+  ?sys.windows(){_x:=sys.fail("page: only Linux so far")}
+  home:=env_get("XDG_DATA_HOME")
+  ?home==""{home=sys.join(env_get("HOME"),".local/share")}
+  dir:=sys.join(home,"applications")
+  _r:=sys.mkdirs(dir)
+  file:=sys.join(dir,"lyn-page.desktop")
+  /// xdg-open by itself does not read quotes: only a path that needs them has them
+  me:=sys.full("/proc/self/exe")
+  ?str_contains(me," "){me=str_join(["\"",me,"\""],"")}
+  write_file(file,str_join(["[Desktop Entry]\nType=Application\nName=Lyn\nExec=",me," page %u\nMimeType=x-scheme-handler/lyn;\nNoDisplay=true\n"],""))
+  p:=proc.run(["xdg-mime","default","lyn-page.desktop","x-scheme-handler/lyn"],sys.environment(),"",10000)
+  ?get(p,0)!="0"{_x:=sys.fail(str_concat("page: xdg-mime did not take it: ",get(p,1)))}
+  print(str_concat("lyn:// opens with this Lyn: ",file))
+}

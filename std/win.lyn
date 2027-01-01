@@ -162,8 +162,8 @@ f/fonts(h:I)>I/io,fs{
   ^h
 }
 .f/close(h:I)>I/io{
-  r:=px_free(g(h,8))
-  r=px_free(g(h,16))
+  /// one with no letters was not drawn yet
+  ?g(h,8)!=0{_r:=px_free(g(h,8))+px_free(g(h,16))}
   ?g(h,0)==0{^0}
   ?g(h,3616)==1{^w32.close(g(h,0))}
   ^x11.close(g(h,0))
@@ -218,6 +218,8 @@ f/fonts(h:I)>I/io,fs{
   ?g(h,3616)==1{^w32.socket(g(h,0))}
   ^x11.socket(g(h,0))
 }
+/// 0 when it has no screen: headless
+.f/socket_of(h:I)>I/io{^g(h,0)}
 /// what the last key types, taken at once instead of as the next "text" event
 .f/typed(h:I)>S/io{
   ?g(h,3616)==1{^w32.typed(g(h,0))}

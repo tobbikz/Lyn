@@ -1,0 +1,64 @@
+m/far
+i/page
+i/proc
+/// The side of a page that runs in a process of its own (#1258): `lyn page` has the window, and the page has what it knows. Each one says a line of JSON to the
+/// other: the name of a node and what was written in it, and the page after that (docs/PAGE.md).
+///
+///   far.answer(app())         until nobody asks
+
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+/// a line of fd, without its end; "" when the other side ended, or said nothing in ms. Not more than most bytes
+.f/line(fd:I,ms:I,most:I)>S/io{
+  size:=65536
+  b:=ffi_mem(size+1)
+  n:=0
+  going:=true
+  @going{
+    ?len(proc.ready([fd],ms))==0{
+      n=0
+      going=false
+    }:{
+      k:=proc.read(fd,b+n,size-n)
+      ?k<=0 or n+k>most{
+        n=0
+        going=false
+      }:{
+        n=n+k
+        ?ffi_get(b,n-1,1)==10{going=false}:{?n==size{
+          more:=ffi_mem(size*2+1)
+          _r:=c("memcpy",[more,b,n])
+          _r=ffi_free(b)
+          b=more
+          size=size*2
+        }}
+      }
+    }
+  }
+  _r:=ffi_put(b,n,1,0)
+  s:=ffi_str(b)
+  _r=ffi_free(b)
+  ?s==""{^""}
+  ^str_slice(s,0,str_len(s)-1)
+}
+/// who asks is not this page, and has the window. It answers where its errors go: so what the page prints is not an answer, and the reason why it ends is seen in its place
+.f/answer(a:App)>I/io{
+  see:=a.view
+  go:=a.change
+  state:=a.state
+  tree:=see(state)
+  ok:=proc.write(2,str_concat(json_stringify([a.name,list_map(a.looks,|l|[l.when,l.name,l.value]),page.sent(tree)]),"\n"))
+  @ok{
+    s:=line(0,2000000000,16777216)
+    ?s==""{^0}
+    q:=json_parse(s)
+    #page.named(tree,"\x1f0",get(q,0)){
+      Some(n)>{%x~page.act_of(n,get(q,1)){
+        state=go(state,x)
+        tree=see(state)
+      }}
+      None>{_z:=0}
+    }
+    ok=proc.write(2,str_concat(json_stringify(page.sent(tree)),"\n"))
+  }
+  ^0
+}

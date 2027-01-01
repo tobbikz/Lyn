@@ -192,7 +192,14 @@ f/main()>U/io,fs,net,ffi{
       sleep_ms(5)
     }
     bad=bad+ok(left==0,str_join([how,": ",str_int(left)," processes stay"],""))
-    ?how!="KILL"{bad=bad+ok(str_find(net.rest(get(o,1)),"answers 10")==0,str_concat(how,": how many it says"))}
+    /// who asks 20 each time, 5 times or more when one of them had no luck. After that there is /slow, and /stop when it is a route
+    ?how!="KILL"{
+      said:=str_trim(net.rest(get(o,1)))
+      n:=sys.int_or(str_slice(said,8,str_len(said)),0)
+      more_:=1
+      ?how=="route"{more_=2}
+      bad=bad+ok(str_find(said,"answers ")==0 and n>=100 and n-n/20*20==more_,str_join([how,": how many it says: ",said],""))
+    }
     }
     // one that does not get to have its routes is not begun again and again
     o=begin(2,"broken")

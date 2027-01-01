@@ -47,6 +47,10 @@ Short programs for several of these kits are in [`../examples/`](../examples/): 
 | `log` | A log: one line of JSON for each thing, where what is secret is `***`; how long a piece of work took ([WATCH.md](../docs/WATCH.md), #791) |
 | `http` | One HTTP request on a connection that is already open |
 | `serve` | A server of HTTP/1.1: routes, connections that stay, limits of size and time, and an end that waits for the answers; events, metrics, and `call` for a test without a socket ([SERVE.md](../docs/SERVE.md), #713) |
+| `page` | A page in Lyn: what it has, how it looks and what it does, as values ([PAGE.md](../docs/PAGE.md)) |
+| `screen` | Draws a page in a window of Lyn, and gives it the mouse and the keys. No browser, HTML, CSS nor JavaScript |
+| `visit` | Opens pages of this computer or of a server, `lyn://`, each one in a process of its own |
+| `far` | The side of a page that runs in that process |
 | `ip` | Addresses in numbers: `ip.parse` and `ip.place` |
 | `link` | A local socket between a program and the interface host |
 | `net` | TCP connections with a time limit, and a reader of lines |
