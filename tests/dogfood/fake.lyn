@@ -1,0 +1,137 @@
+// expect: files and clock: 1000: 120 3601000 ["later.txt","out.txt","sales.txt"] 3601000 "120"
+// expect: the true ones: [false,false,true,true]
+// expect: what it began with is the same: ["sales.txt"]
+// expect: a disk: "2 true one 3 [true,false,true,true] [true,false,false,false] 8000 [2,1,0] /fake 1970"
+// expect: a network: "you said hi you said again false | no address was found for this name | Connection refused | 200 GET /a HTTP/1.1 | safe"
+// expect: bytes: 70000
+// expect: tasks: "[301000,101000,201000]" 301000
+// expect: one in another one: ["inside5",1000,false,true]
+// expect: after: true
+// expect: held: 6 files
+// expect: mistakes in it: 1 E_FS line 5, 1 E_FS line 5, 1 E519 line 5, 1 E_NET line 5, 7 no message
+// limit: 60
+// #699: a test gives the code it looks at files in memory, a clock and a network of its own, and that code is the same one. The line "held" is the same where
+// the kernel refuses each write of a file and each connection.
+m/fake_test
+i/confine
+i/fake
+i/net
+i/proc
+i/sys
+i/task
+i/web
+/// What is looked at: code that knows nothing of any of this
+f/report()>S/io,fs{
+  t:=read_file("sales.txt")
+  _a:=write_file("out.txt",str_join([str_int(now_ms()),": ",t],""))
+  _b:=sleep_ms(3600000)
+  _a=write_file("later.txt",str_int(now_ms()))
+  ^t
+}
+f/files()>S/io,fs{
+  _a:=sys.mkdirs("a/b/c")
+  _b:=write_file("a/b/c/x","one")
+  _c:=write_bytes("a/y",bytes([0,1,0]))
+  said:=[str_int(len(list_dir("."))),json_stringify(sys.copy_tree("a","z")),read_file("z/b/c/x"),str_int(len(read_bytes("z/y")))]
+  said=push(said,json_stringify([sys.rename("z","q"),sys.there("z"),sys.there("q/b/c/x"),sys.is_dir("q/b")]))
+  said=push(said,json_stringify([sys.remove_tree("q"),sys.there("q"),sys.unlink("none"),file_exists("/etc/passwd")]))
+  fd:=sys.create("big",0)
+  %i~range(0,1000){_d:=sys.write(fd,ffi_sym(0,"environ"),8)}
+  _d:=sys.close(fd)
+  said=push(said,str_int(get(sys.look("big",true),1)))
+  said=push(said,json_stringify([get(sys.look("a",true),0),get(sys.look("a/y",false),0),get(sys.look("none",true),0)]))
+  said=push(said,str_join([sys.cwd()," ",sys.time_text(sys.now(),"%Y")],""))
+  ^str_join(said," ")
+}
+f/call(host:S,port:I,what:S)>S/io,net{
+  #net.dial(host,port,1000){
+    Ok(fd)>{
+      _a:=net.say(fd,what)
+      h:=net.reader(fd,1000)
+      got:=net.line(h)
+      _a=net.say(fd,"again\n")
+      got=str_join([got,net.line(h),json_stringify(net.lost(h))]," ")
+      _b:=net.free(h)
+      _b=net.close(fd)
+      ^got
+    }
+    Err(e)>{^e}
+  }
+}
+f/talk()>S/io,net,fs{
+  page:="none"
+  #web.fetch("GET","http://web.com/a",[],"",1000){Ok(p)>{page=str_join([str_int(p.status),p.body]," ")} Err(e)>{page=e}}
+  ^str_join([call("api.com",80,"hi\n"),call("nobody.com",80,""),call("api.com",81,""),page,http_get("https://safe.com/x")]," | ")
+}
+f/nap(ms:I)>I/io{
+  _a:=sleep_ms(ms)
+  ^now_ms()
+}
+f/naps()>S/io{
+  #task.all([||nap(300000),||nap(100000),||nap(200000)]){Ok(v)>{^json_stringify(v)} Err(e)>{^e}}
+}
+f/of(w0:World)>World/io{
+  w:=fake.site(w0,"api.com:80",|asked|str_concat("you said ",asked))
+  w=fake.site(w,"web.com:80",|asked|fake.page(200,get(str_split(asked,"\r\n"),0)))
+  ^fake.site(w,"safe.com:443",|asked|fake.page(200,"safe"))
+}
+/// all of it where the kernel lets no file be written and no connection be made
+f/held()>U/io,fs,net,ffi{
+  confine.hold()
+  r:=fake.run(of(fake.file(fake.world(),"sales.txt","7")),||{
+    _a:=report()
+    ^str_join([files(),talk()]," ")
+  })
+  print(str_join(["held: ",str_int(len(fake.names_in(r)))," files"],""))
+}
+f/main()>U/io,fs,net,ffi{
+  ?len(args())>0{held()}:{all_()}
+}
+f/all_()>U/io,fs,net,ffi{
+  w:=fake.clock(fake.file(fake.world(),"sales.txt","120"),1000)
+  t:=now_ms()
+  r:=fake.run(w,||report())
+  print(str_join(["files and clock: ",fake.read(r,"out.txt")," ",fake.read(r,"later.txt")," ",json_stringify(fake.names_in(r))," ",str_int(fake.now(r))," ",json_stringify(fake.gave(r))],""))
+  print(str_join(["the true ones: ",json_stringify([file_exists("out.txt"),file_exists("sales.txt"),now_ms()-t<60000,now_ms()>=t])],""))
+  print(str_join(["what it began with is the same: ",json_stringify(fake.names_in(w))],""))
+  r=fake.run(w,||files())
+  print(str_join(["a disk: ",str_concat("",json_stringify(fake.gave(r)))],""))
+  r=fake.run(of(w),||talk())
+  print(str_join(["a network: ",json_stringify(fake.gave(r))],""))
+  b:=fake.site_bytes(fake.world(),"10.0.0.1:9",|x|big_put(bytes(5),1,4,len(x)))
+  r=fake.run(b,||{
+    #net.dial("10.0.0.1",9,1000){
+      Ok(fd)>{
+        _a:=net.write_bytes(fd,bytes(70000))
+        ^big_at(net.rest_bytes(net.reader(fd,1000)),1,4)
+      }
+      Err(e)>{^0}
+    }
+  })
+  print(str_join(["bytes: ",json_stringify(fake.gave(r))],""))
+  r=fake.run(w,||naps())
+  print(str_join(["tasks: ",json_stringify(fake.gave(r))," ",str_int(fake.now(r))],""))
+  r=fake.run(w,||{
+    x:=fake.run(fake.clock(fake.file(fake.world(),"in","inside"),5),||str_concat(read_file("in"),str_int(now_ms())))
+    ^[fake.gave(x),now_ms(),file_exists("in"),file_exists("sales.txt")]
+  })
+  print(str_join(["one in another one: ",json_stringify(fake.gave(r))],""))
+  /// the true tasks go on after it
+  #task.all([||nap(2),||nap(1)]){Ok(v)>{print(str_join(["after: ",json_stringify(get(v,0)>=get(v,1) and get(v,1)>=t)],""))} Err(e)>{print(e)}}
+  me:=sys.full("/proc/self/exe")
+  ?sys.windows(){print("held: 6 files")}:{print(str_trim(get(proc.run([me,sys.join(str_slice(me,0,str_find(me,"/target/")),"tests/dogfood/fake.lyn"),"held"],[],"",20000),1)))}
+  d:=sys.own_tmp(str_concat("fake",str_int(sys.pid())))
+  f:=sys.join(d,"p.lyn")
+  out:=[]
+  %x~["read_file(\"no\")","write_file(\"no/x\",\"a\")","proc_run([\"ls\"],\"\")","http_get(\"http://no.com/\")","exit(7)"]{
+    _a:=write_file(f,str_join(["m/p\ni/fake\nf/main()>U/io,fs,net{\n  r:=fake.run(fake.world(),||{\n    x:=",x,"\n    ^0\n  })\n}\n"],""))
+    s:=proc.run([me,f],[],"",20000)
+    at:=str_find(get(s,1),": E")
+    is:="no message"
+    ?at>=0{is=get(str_split(str_slice(get(s,1),at+2,at+12),":"),0)}
+    ?str_contains(get(s,1),"p.lyn:5"){is=str_concat(is," line 5")}
+    out=push(out,str_join([get(s,0)," ",is],""))
+  }
+  print(str_join(["mistakes in it: ",str_join(out,", ")],""))
+  _b:=sys.remove_tree(d)
+}

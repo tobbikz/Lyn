@@ -1,0 +1,22 @@
+module fake_example
+
+// A test without the disk, the clock or the network: the same code runs in a world that the test makes.
+import fake
+
+fn report() {
+    t = read_file("sales.txt")
+    write_file("out.txt", "{now_ms()}: {t}")
+    sleep_ms(60000)
+    write_file("price.txt", http_get("http://shop.com/price"))
+}
+
+fn main() {
+    w = fake.world()
+    w = fake.file(w, "sales.txt", "120")
+    w = fake.clock(w, 1000)
+    w = fake.site(w, "shop.com:80", (asked) => fake.page(200, "9.99"))
+    r = fake.run(w, () => report())
+    print(fake.read(r, "out.txt"))
+    print(fake.read(r, "price.txt"), fake.now(r))
+    print(file_exists("out.txt"))
+}

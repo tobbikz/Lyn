@@ -1,0 +1,932 @@
+m/fake
+i/ip
+i/sys
+
+/// A world for a test: files in memory, a clock that goes on only when the program sleeps, and places of the network that are functions. What the program does in it
+/// gets to no file, no clock and no network, and its code is the same one (docs/FAKE.md).
+///   w := fake.file(fake.world(),"sales.txt","120")
+///   w = fake.clock(w,1000)
+///   w = fake.site(w,"api.com:80",|asked|fake.page(200,"hello"))
+///   r := fake.run(w,||report())
+///   print(fake.read(r,"out.txt"))
+///
+/// sys_as gives us each thing that the program asks the system: a number and 6 arguments, as Linux has them, also in Windows. What is here says what comes back, below 0
+/// a mistake. What is not here is refused: nothing goes to the true system because nobody thought of it.
+
+r/Site{host:S port:I f:Fn}
+r/World{files:M[S,Bytes] folders:M[S,I] ms:I sites:L[Site] gave:Json}
+
+r/Kept{files:M[S,I] folders:M[S,I] sites:L[Site] names:L[S] rows:I here:S ids:I rights:M[S,I]}
+
+/// ---- what a test says ------------------------------------------------------------------------------------
+
+/// nothing in it but the folders / /tmp and the one where the program is, and the time of now
+.f/world()>World{^World{files:map_new() folders:map_set(map_set(map_set(map_set(map_new(),"/",1),"/tmp",1),"/etc",1),"/fake",1) ms:0 sites:[] gave:None}}
+/// with that file: a text or Bytes. Its folders are made too. A name without / is in the folder where the program is
+.f/file[T](w:World,path:S,has:T)>World{
+  p:=whole("/fake",path)
+  ^World{files:map_set(w.files,p,bytes(has)) folders:above(w.folders,p) ms:w.ms sites:w.sites gave:w.gave}
+}
+/// with that folder, and nothing in it
+.f/folder(w:World,path:S)>World{
+  p:=whole("/fake",path)
+  ^World{files:w.files folders:map_set(above(w.folders,p),p,1) ms:w.ms sites:w.sites gave:w.gave}
+}
+/// the clock says ms (as now_ms()) when the program begins, and goes on only when it sleeps or waits
+.f/clock(w:World,ms:I)>World{
+  ?ms<1{^World{files:w.files folders:w.folders ms:1 sites:w.sites gave:w.gave}}
+  ^World{files:w.files folders:w.folders ms:ms sites:w.sites gave:w.gave}
+}
+/// who connects to at, as "api.com:80", talks to f: it gets the text that was sent since its last answer, and gives a text or Bytes
+.f/site(w:World,at:S,f:Fn)>World/io{^with_site(w,at,|b|f(words_of(b)))}
+/// the same, and f gets Bytes
+.f/site_bytes(w:World,at:S,f:Fn)>World/io{^with_site(w,at,|b|f(b))}
+f/with_site(w:World,at:S,f:Fn)>World/io{
+  i:=str_len(at)-1
+  @i>0 and str_slice(at,i,i+1)!=":"{i=i-1}
+  port:=sys.int_or(str_slice(at,i+1,str_len(at)),0)
+  ?i<1 or port<1 or port>65535{_a:=sys.fail(str_join(["fake.site takes a name and a port, as \"api.com:80\", and here it got \"",at,"\""],""))}
+  s:=Site{host:str_lower(str_replace(str_replace(str_slice(at,0,i),"[",""),"]","")) port:port f:f}
+  ^World{files:w.files folders:w.folders ms:w.ms sites:push(w.sites,s) gave:w.gave}
+}
+/// an answer of HTTP with that text, for a site of the web
+.f/page(status:I,text:S)>S{^str_join(["HTTP/1.1 ",str_int(status)," ",said(status),"\r\nContent-Type: text/plain\r\nContent-Length: ",str_int(str_len(text)),"\r\nConnection: close\r\n\r\n",text],"")}
+f/said(status:I)>S{
+  ?status==200{^"OK"}
+  ?status==404{^"Not Found"}
+  ?status>=500{^"Error"}
+  ^"Answer"
+}
+
+/// f runs in that world > the world as it was left. A mistake that ends the program ends the test too, as always
+.f/run(w:World,f:Fn)>World/io,ffi,state{
+  /// one in another one: the one outside goes on as it was
+  kept:=Kept{files:files_ folders:folders_ sites:sites_ names:names_ rows:rows_ here:here_ ids:ids_ rights:rights_}
+  files_=map_new()
+  folders_=w.folders
+  rights_=map_new()
+  sites_=w.sites
+  names_=[]
+  rows_=ffi_mem(ROW()*MOST())
+  here_="/fake"
+  ids_=2
+  on_windows=sys.windows()
+  start:=w.ms
+  ?start==0{start=now_ms()}
+  %p~keys(w.files){_a:=fill(make(p,420,start),map_at(w.files,p))}
+  /// where the names of the sites are, unless the test has one of its own
+  ?map_has(files_,HOSTS())==false{_a:=fill(make(HOSTS(),420,start),bytes(hosts()))}
+  gave:=sys_as(|p|answer(p),||{
+    _b:=sys_clock(start)
+    v:=f()
+    ^[v,sys_clock(-1)]
+  })
+  files:=map_new()
+  %p~keys(files_){
+    r:=map_at(files_,p)
+    b:=mem_bytes(g(r,0),g(r,8))
+    ?p!=HOSTS() or map_has(w.files,p) or b!=bytes(hosts()){files=map_set(files,p,b)}
+    _a:=ffi_free(g(r,0))
+    _a=ffi_free(r)
+  }
+  /// what it left open
+  %i~range(0,MOST()){_a:=drop(row(i))}
+  _a:=ffi_free(rows_)
+  out:=World{files:files folders:folders_ ms:get(gave,1) sites:w.sites gave:get(gave,0)}
+  files_=kept.files
+  folders_=kept.folders
+  sites_=kept.sites
+  names_=kept.names
+  rows_=kept.rows
+  here_=kept.here
+  ids_=kept.ids
+  rights_=kept.rights
+  ^out
+}
+/// what f gave
+.f/gave(w:World)>Json{^w.gave}
+/// the time there, in ms
+.f/now(w:World)>I{^w.ms}
+/// the text of a file of that world. Without one the test ends, and says so
+.f/read(w:World,path:S)>S/io{^words_of(read_bytes_of(w,path))}
+.f/read_bytes_of(w:World,path:S)>Bytes/io{
+  p:=whole("/fake",path)
+  ?map_has(w.files,p)==false{_a:=sys.fail(str_join(["fake: there is no file ",path," in that world. It has: ",str_join(names_in(w),", ")],""))}
+  ^map_at(w.files,p)
+}
+.f/there(w:World,path:S)>B{
+  p:=whole("/fake",path)
+  ^map_has(w.files,p) or map_has(w.folders,p)
+}
+/// all of its files, sorted. Those of the folder of the program without it
+.f/names_in(w:World)>L[S]{
+  out:=[]
+  %p~keys(w.files){
+    ?str_find(p,"/fake/")==0{out=push(out,str_slice(p,6,str_len(p)))}:{out=push(out,p)}
+  }
+  ^list_sort(out,0)
+}
+
+/// ---- names -----------------------------------------------------------------------------------------------
+
+f/map_has[T](m:M[S,T],k:S)>B{^map_get(m,k)!=None}
+f/words_of(b:Bytes)>S{
+  #text_of(b){Some(s)>{^s} None>{}}
+  /// not a text: up to the first 0, as any file
+  %i~range(0,len(b)){?byte_at(b,i)==0{^or_else(text_of(bytes_cut(b,0,i)),"")}}
+  ^""
+}
+/// the name from / on, without . .. nor two / together
+f/whole(from:S,path:S)>S{
+  s:=path
+  ?str_slice(s,0,1)!="/" and str_slice(s,1,2)!=":"{s=str_join([from,"/",s],"")}
+  out:=[]
+  %x~str_split(s,"/"){
+    ?x==".."{?len(out)>0{out=list_slice(out,0,len(out)-1)}}:{?x!="" and x!="."{out=push(out,x)}}
+  }
+  ^str_concat("/",str_join(out,"/"))
+}
+f/parent(p:S)>S{
+  i:=str_len(p)-1
+  @i>0 and str_slice(p,i,i+1)!="/"{i=i-1}
+  ?i<1{^"/"}
+  ^str_slice(p,0,i)
+}
+f/above(m:M[S,I],p:S)>M[S,I]{
+  out:=m
+  d:=parent(p)
+  @d!="/"{
+    out=map_set(out,d,1)
+    d=parent(d)
+  }
+  ^out
+}
+
+/// ---- what there is while it runs ---------------------------------------------------------------------------
+
+/// each file, and where its row is: 0 its bytes  8 how many  16 the room  24 when it changed, ms  32 what may be done with it  40 how many have it open  48 1 when it has no name
+v/files_:M[S,I]=map_new()
+v/folders_:M[S,I]=map_new()
+/// what may be done with a folder, for those that somebody said
+v/rights_:M[S,I]=map_new()
+v/sites_:L[Site]=[]
+/// what is open is a row of 104 bytes, and its number is FIRST() and the place: 0 what it is (0 free, 1 a file, 2 a folder, 3 a connection, 4 nothing, 5 a question to a server of names, 6 chance)
+/// 8 the row of the file, or 1 and the place of the site  16 where it is  24 how it was opened  32 what was sent: bytes, how many, room  56 what came: bytes, how many, room  80 and how
+/// many were read  88 what epoll waits for, and its 8 bytes
+v/rows_:I=0
+/// the name of each one
+v/names_:L[S]=[]
+v/here_:S="/fake"
+v/ids_:I=2
+v/on_windows:B=false
+
+f/FIRST()>I{^700}
+f/HOSTS()>S{^"/etc/hosts"}
+f/MOST()>I{^1000}
+f/ROW()>I{^104}
+f/g(p:I,o:I)>I/io{^ffi_get(p,o,8)}
+f/p(p:I,o:I,v:I)>I/io{^ffi_put(p,o,8,v)}
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/row(i:I)>I/state{^rows_+i*ROW()}
+/// the row of a number, 0 when it is not one of ours
+f/of(fd:I)>I/io,state{
+  i:=low(fd)-FIRST()
+  ?i<0 or i>=MOST(){^0}
+  ?g(row(i),0)==0{^0}
+  ^row(i)
+}
+/// an int of 32 bits: the rest of its register is of nobody
+f/low(x:I)>I{
+  n:=bit_and(x,4294967295)
+  ?n>2147483647{^n-4294967296}
+  ^n
+}
+/// bytes, how many and room are at o, o+8 and o+16: room for n more
+f/grow(q:I,o:I,n:I)>I/io,ffi{
+  want:=g(q,o+8)+n+1
+  ?want>g(q,o+16){
+    room:=want*2+64
+    b:=ffi_mem(room)
+    ?g(q,o)!=0{
+      _a:=c("memcpy",[b,g(q,o),g(q,o+8)])
+      _a=ffi_free(g(q,o))
+    }
+    _a:=p(q,o,b)
+    _a=p(q,o+16,room)
+  }
+  ^0
+}
+f/more(q:I,o:I,from:I,n:I)>I/io,ffi{
+  _a:=grow(q,o,n)
+  _a=c("memcpy",[g(q,o)+g(q,o+8),from,n])
+  ^p(q,o+8,g(q,o+8)+n)
+}
+/// a new file with no bytes
+f/make(path:S,mode:I,ms:I)>I/io,state{
+  q:=ffi_mem(56)
+  _a:=grow(q,0,0)
+  _a=p(q,24,ms)
+  _a=p(q,32,mode)
+  files_=map_set(files_,path,q)
+  ^q
+}
+f/fill(q:I,b:Bytes)>I/io,ffi{^more(q,0,bytes_mem(b),len(b))}
+/// nobody has it by that name any more
+f/forget(path:S)>I/io,state{
+  q:=map_at(files_,path)
+  files_=map_del(files_,path)
+  _a:=p(q,48,1)
+  ^left(q)
+}
+f/left(q:I)>I/io{
+  ?g(q,48)==1 and g(q,40)==0{
+    _a:=ffi_free(g(q,0))
+    _a=ffi_free(q)
+  }
+  ^0
+}
+/// the first number that is free > its row, 0 when all are taken
+f/take(what:I,name:S)>I/io,state{
+  %i~range(0,MOST()){
+    r:=row(i)
+    ?g(r,0)==0{
+      _a:=c_zero(r,ROW())
+      _a=p(r,0,what)
+      @len(names_)<=i{names_=push(names_,"")}
+      names_=list_set(names_,i,name)
+      ^r
+    }
+  }
+  ^0
+}
+f/c_zero(at_:I,n:I)>I/io,ffi{^c("memset",[at_,0,n])}
+f/number(r:I)>I/state{^FIRST()+(r-rows_)/ROW()}
+f/name(r:I)>S/state{^get(names_,(r-rows_)/ROW())}
+f/drop(r:I)>I/io{
+  ?g(r,0)==1{
+    q:=g(r,8)
+    _a:=p(q,40,g(q,40)-1)
+    _a=left(q)
+  }
+  ?g(r,0)==3{
+    ?g(r,32)!=0{_a:=ffi_free(g(r,32))}
+    ?g(r,56)!=0{_a:=ffi_free(g(r,56))}
+  }
+  ^p(r,0,0)
+}
+/// the time goes on, and nobody waits
+f/wait(ms:I)>I/io{
+  ?ms<1{^0}
+  ^sys_clock(sys_clock(-1)+ms)
+}
+/// seconds and ns at a > ms, no less than that
+f/span(a:I)>I/io{^g(a,0)*1000+(g(a,8)+999999)/1000000}
+
+/// ---- each thing that is asked ----------------------------------------------------------------------------
+
+/// NO is for what nobody thought of
+f/NO()>I{^-1}
+f/TRUE()>I{^-9999}
+/// the name that the program said, as one of this world
+f/path(dir:I,a:I)>S/io,state{
+  s:=ffi_str(a)
+  ?on_windows{s=str_replace(s,"\\","/")}
+  d:=of(dir)
+  ?d!=0{^whole(name(d),s)}
+  ^whole(here_,s)
+}
+f/answer(a:I)>I/io,ffi,state{
+  n:=g(a,0)
+  x:=g(a,8)
+  y:=g(a,16)
+  z:=g(a,24)
+  w:=g(a,32)
+  #n{
+    0>{^take_from(x,y,z,-1)}
+    1>{^give_to(x,y,z,-1)}
+    2>{^open(path(-100,x),y,z)}
+    3>{
+      ?of(x)==0{^TRUE()}
+      _a:=drop(of(x))
+      ^0
+    }
+    4>{^stat(look(path(-100,x)),y)}
+    5>{?low(x)<3{^TRUE()} ^stat(seen(x),y)}
+    6>{^stat(look(path(-100,x)),y)}
+    7>{^poll(x,y,low(z))}
+    8>{^seek(x,y,low(z))}
+    9>{^in_memory(g(a,40),y,g(a,48))}
+    16>{?low(x)<3{^TRUE()} ^-25}
+    17>{^take_from(x,y,z,w)}
+    18>{^give_to(x,y,z,w)}
+    19>{^pieces(x,y,z,false)}
+    20>{^pieces(x,y,z,true)}
+    21>{^may(path(-100,x),y)}
+    35>{
+      _a:=wait(span(x))
+      ^0
+    }
+    37>{^0}
+    38>{^0}
+    41>{
+      r:=3
+      ?bit_and(y,15)!=1{r=5}
+      ^new(r,"")
+    }
+    42>{^connect(x,y)}
+    44>{^give_to(x,y,z,-1)}
+    45>{^take_from(x,y,z,0-1-bit_and(w,2))}
+    48>{^0}
+    51>{^address(x,y,z)}
+    52>{^address(x,y,z)}
+    54>{^0}
+    55>{
+      ?w!=0{_a:=ffi_put(w,0,4,0)}
+      ^0
+    }
+    61>{^-10}
+    72>{
+      ?low(x)<3{^TRUE()}
+      ?of(x)==0{^-9}
+      ?low(y)==3{^g(of(x),24)}
+      ?low(y)==0 or low(y)==1030{^-22}
+      ^0
+    }
+    73>{^0}
+    74>{^0}
+    75>{^0}
+    76>{^cut(map_or(files_,path(-100,x),0),y)}
+    77>{?of(x)==0{^-9} ?g(of(x),0)!=1{^-22} ^cut(g(of(x),8),y)}
+    79>{
+      ?str_len(here_)+1>y{^-34}
+      _a:=c("memcpy",[x,here_,str_len(here_)+1])
+      ^str_len(here_)+1
+    }
+    80>{
+      to:=path(-100,x)
+      ?map_has(folders_,to)==false{^-2}
+      here_=to
+      ^0
+    }
+    82>{^rename(path(-100,x),path(-100,y))}
+    83>{^mkdir(path(-100,x),y)}
+    84>{^rmdir(path(-100,x))}
+    87>{^unlink(path(-100,x))}
+    89>{^link_of(path(-100,x),y,z)}
+    90>{^mode_at(path(-100,x),y)}
+    91>{?of(x)==0{^-9} ?g(of(x),0)!=1{^mode_at(name(of(x)),y)} ^mode(g(of(x),8),y)}
+    92>{^0}
+    95>{^18}
+    217>{^listed(x,y,z)}
+    221>{^0}
+    230>{
+      ?low(y)==1{_a:=wait(span(z)-sys_clock(-1))}:{_a:=wait(span(z))}
+      ^0
+    }
+    232>{^heard(y,low(z),low(w))}
+    233>{^hears(low(y),z,w)}
+    257>{^open(path(x,y),z,w)}
+    258>{^mkdir(path(x,y),z)}
+    262>{
+      ?ffi_get(y,0,1)==0{^stat(seen(x),z)}
+      ^stat(look(path(x,y)),z)
+    }
+    263>{?bit_and(z,512)!=0{^rmdir(path(x,y))} ^unlink(path(x,y))}
+    267>{^link_of(path(x,y),z,w)}
+    280>{^touch(x,y,z)}
+    326>{^-18}
+    332>{
+      ?ffi_get(y,0,1)==0{^statx(seen(x),g(a,40))}
+      ^statx(look(path(x,y)),g(a,40))
+    }
+    9001>{^c("strdup",[page_of(ffi_str(x))])}
+    _>{^NO()}
+  }
+}
+
+/// ---- files -------------------------------------------------------------------------------------------------
+
+/// what is there: [kind, row, number, what may be done with it]. kind 0 nothing, 1 a file, 2 a folder, 3 something else that is open
+f/look(path:S)>L[I]/io,state{
+  q:=map_or(files_,path,0)
+  ?q!=0{^[1,q,q,g(q,32)]}
+  id:=map_or(folders_,path,0)
+  ?id==0{
+    ?path=="/dev/null" or path=="/dev/urandom" or path=="/dev/random"{^[3,0,9,438]}
+    ^[0,0,0,0]
+  }
+  ?id==1 and path!="/"{
+    ids_=ids_+1
+    id=ids_
+    folders_=map_set(folders_,path,id)
+  }
+  ^[2,0,id,map_or(rights_,path,493)]
+}
+f/seen(fd:I)>L[I]/io,state{
+  r:=of(fd)
+  ?r==0{^[0,0,0-9,0]}
+  ?g(r,0)==1{^[1,g(r,8),g(r,8),g(g(r,8),32)]}
+  ?g(r,0)==2{^look(name(r))}
+  ^[3,0,9,438]
+}
+f/new(what:I,name:S)>I/io,state{
+  r:=take(what,name)
+  ?r==0{^-24}
+  ^number(r)
+}
+/// is there the folder where it goes?
+f/has_place(path:S)>I/state{
+  d:=parent(path)
+  ?map_has(folders_,d){^0}
+  ?map_has(files_,d){^-20}
+  ^-2
+}
+f/open(path:S,how_:I,mode:I)>I/io,state{
+  how:=low(how_)
+  a:=look(path)
+  kind:=get(a,0)
+  way:=bit_and(how,3)
+  ?str_find(path,"/proc/self/fd/")==0{^-2}
+  ?path=="/dev/null"{^new(4,path)}
+  ?kind==3{^new(6,path)}
+  ?kind==2{
+    ?way!=0 or bit_and(how,64)!=0{^-21}
+    ^new(2,path)
+  }
+  ?bit_and(how,65536)!=0{
+    ?kind==0{^-2}
+    ^-20
+  }
+  q:=get(a,1)
+  ?kind==0{
+    ?bit_and(how,64)==0{^-2}
+    bad:=has_place(path)
+    ?bad!=0{^bad}
+    q=make(path,bit_and(mode,493),sys_clock(-1))
+  }:{?bit_and(how,192)==192{^-17}}
+  r:=take(1,path)
+  ?r==0{^-24}
+  ?bit_and(how,512)!=0 and way!=0{_a:=cut(q,0)}
+  _a:=p(q,40,g(q,40)+1)
+  _a=p(r,8,q)
+  _a=p(r,24,bit_and(how,3+1024+2048))
+  ^number(r)
+}
+/// n bytes at most to b. from: where in the file, -1 where it is, -3 without taking them
+f/take_from(fd:I,b:I,n:I,from:I)>I/io,ffi,state{
+  r:=of(fd)
+  ?r==0{^-9}
+  what:=g(r,0)
+  ?what==2{^-21}
+  ?what==4{^0}
+  ?what==5{^-111}
+  ?what==6{^c("getrandom",[b,least(n,65536),0])}
+  ?what==3{
+    ?g(r,8)==0{^-107}
+    _a:=asked(r)
+    k:=least(n,g(r,64)-g(r,80))
+    ?k<1{^0}
+    _a=c("memcpy",[b,g(r,56)+g(r,80),k])
+    ?from!=-3{_a=p(r,80,g(r,80)+k)}
+    ^k
+  }
+  ?bit_and(g(r,24),3)==1{^-9}
+  q:=g(r,8)
+  i:=from
+  ?from<0{i=g(r,16)}
+  k:=least(n,g(q,8)-i)
+  ?k<1{^0}
+  _a:=c("memcpy",[b,g(q,0)+i,k])
+  ?from<0{_a=p(r,16,i+k)}
+  ^k
+}
+f/least(a:I,b:I)>I{?a<b{^a} ^b}
+f/give_to(fd:I,b:I,n:I,to:I)>I/io,ffi,state{
+  r:=of(fd)
+  ?r==0{^-9}
+  what:=g(r,0)
+  ?what==2{^-9}
+  ?what==4 or what==6{^n}
+  ?what==5{^-101}
+  ?what==3{
+    ?g(r,8)==0{^-107}
+    _a:=more(r,32,b,n)
+    ^n
+  }
+  ?bit_and(g(r,24),3)==0{^-9}
+  q:=g(r,8)
+  i:=to
+  ?to<0{
+    i=g(r,16)
+    ?bit_and(g(r,24),1024)!=0{i=g(q,8)}
+  }
+  ?n<1{^0}
+  ?i+n>g(q,8){
+    _a:=cut(q,i+n)
+  }
+  _a:=c("memcpy",[g(q,0)+i,b,n])
+  _a=p(q,24,sys_clock(-1))
+  ?to<0{_a=p(r,16,i+n)}
+  ^n
+}
+/// it has n bytes from now on: those that it had not are 0
+f/cut(q:I,n:I)>I/io,ffi{
+  ?q==0{^-2}
+  ?n<0{^-22}
+  was:=g(q,8)
+  ?n>was{
+    _a:=grow(q,0,n-was)
+    _a=c_zero(g(q,0)+was,n-was)
+  }
+  _a:=p(q,8,n)
+  _a=p(q,24,sys_clock(-1))
+  ^0
+}
+f/pieces(fd:I,v:I,n:I,out:B)>I/io,ffi,state{
+  all:=0
+  %i~range(0,low(n)){
+    k:=0
+    ?out{k=give_to(fd,g(v,i*16),g(v,i*16+8),-1)}:{k=take_from(fd,g(v,i*16),g(v,i*16+8),-1)}
+    ?k<0{
+      ?all>0{^all}
+      ^k
+    }
+    all=all+k
+    ?k<g(v,i*16+8){^all}
+  }
+  ^all
+}
+f/seek(fd:I,n:I,from:I)>I/io,state{
+  ?low(fd)<3{^TRUE()}
+  r:=of(fd)
+  ?r==0{^-9}
+  ?g(r,0)==3 or g(r,0)==5{^-29}
+  i:=n
+  ?from==1{i=n+g(r,16)}
+  ?from==2{
+    ?g(r,0)==1{i=n+g(g(r,8),8)}
+  }
+  ?from<0 or from>2 or i<0{^-22}
+  _a:=p(r,16,i)
+  ^i
+}
+/// a file as memory: a copy of it, that nobody writes back
+f/in_memory(fd:I,n:I,from:I)>I/io,ffi,state{
+  r:=of(fd)
+  ?r==0{^-9}
+  ?g(r,0)!=1{^-19}
+  q:=g(r,8)
+  b:=c("mmap",[0,n,3,34,-1,0])
+  ?b==-1{^-12}
+  k:=least(n,g(q,8)-from)
+  ?k>0{_a:=c("memcpy",[b,g(q,0)+from,k])}
+  ^b
+}
+f/may(path:S,how:I)>I/io,state{
+  a:=look(path)
+  ?get(a,0)==0{^-2}
+  ?get(a,0)==1 and bit_and(how,1)!=0{?bit_and(g(get(a,1),32),73)==0{^-13}}
+  ^0
+}
+f/mode(q:I,m:I)>I/io{
+  ?q==0{^0}
+  _a:=p(q,32,bit_and(m,4095))
+  ^0
+}
+f/mode_at(path:S,m:I)>I/io,state{
+  ?get(look(path),0)==0{^-2}
+  ?map_has(files_,path){^mode(map_at(files_,path),m)}
+  rights_=map_set(rights_,path,bit_and(m,4095))
+  ^0
+}
+f/mkdir(path:S,rights:I)>I/io,state{
+  ?get(look(path),0)!=0{^-17}
+  bad:=has_place(path)
+  ?bad!=0{^bad}
+  folders_=map_set(folders_,path,1)
+  rights_=map_set(rights_,path,bit_and(rights,493))
+  ^0
+}
+/// the names that are in a folder, sorted: a file is as it is, and a folder has / at its end
+f/inside(path:S)>L[S]/state{
+  out:=[]
+  %x~keys(files_){?parent(x)==path{out=push(out,str_slice(x,str_len(x)-tail(x),str_len(x)))}}
+  %x~keys(folders_){?x!="/" and parent(x)==path{out=push(out,str_concat(str_slice(x,str_len(x)-tail(x),str_len(x)),"/"))}}
+  ^list_sort(out,0)
+}
+/// how long what is after the last / is
+f/tail(s:S)>I{
+  i:=str_len(s)
+  @i>0 and str_slice(s,i-1,i)!="/"{i=i-1}
+  ^str_len(s)-i
+}
+f/rmdir(path:S)>I/io,state{
+  ?map_has(files_,path){^-20}
+  ?map_has(folders_,path)==false{^-2}
+  ?len(inside(path))>0 or path=="/"{^-39}
+  folders_=map_del(folders_,path)
+  ^0
+}
+f/unlink(path:S)>I/io,state{
+  ?map_has(folders_,path){^-21}
+  ?map_has(files_,path)==false{^-2}
+  ^forget(path)
+}
+f/rename(a:S,b:S)>I/io,state{
+  bad:=has_place(b)
+  ?bad!=0{^bad}
+  ?a==b{^0}
+  ?map_has(files_,a){
+    ?map_has(folders_,b){^-21}
+    ?map_has(files_,b){_a:=forget(b)}
+    files_=map_set(files_,b,map_at(files_,a))
+    files_=map_del(files_,a)
+    ^0
+  }
+  ?map_has(folders_,a)==false{^-2}
+  ?map_has(files_,b){^-20}
+  ?map_has(folders_,b){?len(inside(b))>0{^-39}}
+  way:=str_concat(a,"/")
+  n:=str_len(way)
+  ?str_slice(b,0,n)==way{^-22}
+  %x~keys(files_){?str_slice(x,0,n)==way{
+    files_=map_set(files_,str_join([b,"/",str_slice(x,n,str_len(x))],""),map_at(files_,x))
+    files_=map_del(files_,x)
+  }}
+  %x~keys(folders_){?str_slice(x,0,n)==way{
+    folders_=map_set(folders_,str_join([b,"/",str_slice(x,n,str_len(x))],""),map_at(folders_,x))
+    rights_=map_set(rights_,str_join([b,"/",str_slice(x,n,str_len(x))],""),map_or(rights_,x,493))
+    folders_=map_del(folders_,x)
+  }}
+  folders_=map_set(folders_,b,map_at(folders_,a))
+  rights_=map_set(rights_,b,map_or(rights_,a,493))
+  folders_=map_del(folders_,a)
+  ^0
+}
+/// /proc/self/fd/N is the name of what is open. There are no other links
+f/link_of(path:S,b:I,n:I)>I/io,ffi,state{
+  s:=""
+  ?str_find(path,"/proc/self/fd/")==0{
+    r:=of(sys.int_or(str_slice(path,14,str_len(path)),-1))
+    ?r!=0{s=name(r)}
+  }
+  ?path=="/proc/self/exe"{^TRUE()}
+  ?s==""{
+    ?get(look(path),0)==0{^-2}
+    ^-22
+  }
+  k:=least(n,str_len(s))
+  _a:=c("memcpy",[b,s,k])
+  ^k
+}
+f/touch(fd:I,a:I,t:I)>I/io,state{
+  q:=0
+  ?a==0{
+    r:=of(fd)
+    ?r==0{^-9}
+    ?g(r,0)==1{q=g(r,8)}
+  }:{
+    l:=look(path(fd,a))
+    ?get(l,0)==0{^-2}
+    q=get(l,1)
+  }
+  ?q==0{^0}
+  ms:=sys_clock(-1)
+  ?t!=0{
+    /// now, or as it was
+    ?g(t,24)==1073741822{^0}
+    ?g(t,24)!=1073741823{ms=g(t,16)*1000+g(t,24)/1000000}
+  }
+  _a:=p(q,24,ms)
+  ^0
+}
+/// the kind and the rights, how many bytes, and when it changed
+f/facts(a:L[I])>L[I]/io{
+  ?get(a,0)==1{^[32768+get(a,3),g(get(a,1),8),g(get(a,1),24)]}
+  ?get(a,0)==2{^[16384+get(a,3),4096,sys_clock(-1)]}
+  ^[8192+get(a,3),0,sys_clock(-1)]
+}
+f/stat(a:L[I],b:I)>I/io,ffi{
+  ?get(a,0)==0{?get(a,2)==-9{^-9} ^-2}
+  f_:=facts(a)
+  _a:=c_zero(b,144)
+  _a=p(b,0,1)
+  _a=p(b,8,get(a,2))
+  _a=p(b,16,1)
+  _a=ffi_put(b,24,4,get(f_,0))
+  _a=ffi_put(b,28,4,c("getuid",[]))
+  _a=ffi_put(b,32,4,c("getgid",[]))
+  _a=p(b,48,get(f_,1))
+  _a=p(b,56,4096)
+  _a=p(b,64,(get(f_,1)+511)/512)
+  %o~[72,88,104]{
+    _a=p(b,o,get(f_,2)/1000)
+    _a=p(b,o+8,mod(get(f_,2),1000)*1000000)
+  }
+  ^0
+}
+f/statx(a:L[I],b:I)>I/io,ffi{
+  ?get(a,0)==0{?get(a,2)==-9{^-9} ^-2}
+  f_:=facts(a)
+  _a:=c_zero(b,256)
+  _a=ffi_put(b,0,4,4095)
+  _a=ffi_put(b,4,4,4096)
+  _a=ffi_put(b,16,4,1)
+  _a=ffi_put(b,20,4,c("getuid",[]))
+  _a=ffi_put(b,24,4,c("getgid",[]))
+  _a=ffi_put(b,28,2,get(f_,0))
+  _a=p(b,32,get(a,2))
+  _a=p(b,40,get(f_,1))
+  _a=p(b,48,(get(f_,1)+511)/512)
+  %o~[64,80,96,112]{
+    _a=p(b,o,get(f_,2)/1000)
+    _a=ffi_put(b,o+8,4,mod(get(f_,2),1000)*1000000)
+  }
+  _a=ffi_put(b,140,4,1)
+  ^0
+}
+/// the names of a folder, as getdents64 has them: 8 a number, 8 the next place, 2 how long, 1 the kind, and the name
+f/listed(fd:I,b:I,n:I)>I/io,ffi,state{
+  r:=of(fd)
+  ?r==0{^-9}
+  ?g(r,0)!=2{^-20}
+  all:=inside(name(r))
+  i:=g(r,16)
+  o:=0
+  @i<len(all)+2{
+    s:="."
+    kind:=4
+    ?i==1{s=".."}
+    ?i>1{
+      s=get(all,i-2)
+      kind=8
+      ?str_slice(s,str_len(s)-1,str_len(s))=="/"{
+        s=str_slice(s,0,str_len(s)-1)
+        kind=4
+      }
+    }
+    size:=(str_len(s)+27)/8*8
+    ?o+size>n{
+      ?o==0{^-22}
+      _a:=p(r,16,i)
+      ^o
+    }
+    i=i+1
+    _a:=c_zero(b+o,size)
+    _a=p(b,o,i)
+    _a=p(b,o+8,i)
+    _a=ffi_put(b,o+16,2,size)
+    _a=ffi_put(b,o+18,1,kind)
+    _a=c("memcpy",[b+o+19,s,str_len(s)])
+    o=o+size
+  }
+  _a:=p(r,16,i)
+  ^o
+}
+
+/// ---- the network -------------------------------------------------------------------------------------------
+
+/// the address of a site: the one that its name is, or one of those that are of nobody (203.0.113.0/24)
+f/place(i:I)>L[I]/state{
+  s:=get(sites_,i)
+  a:=ip.parse(s.host)
+  ?len(a)>0{^a}
+  ?s.host=="localhost"{^[127,0,0,1]}
+  /// those with one name have one address
+  k:=0
+  @get(sites_,k).host!=s.host{k=k+1}
+  ^[203,0,113+k/250,1+mod(k,250)]
+}
+/// /etc/hosts of that world: who looks for a name finds its site there
+f/hosts()>S/state{
+  out:=[]
+  %i~range(0,len(sites_)){
+    a:=place(i)
+    ?len(a)==4 and get(sites_,i).host!="localhost"{out=push(out,str_join([str_join(list_map(a,|n|str_int(n)),"."),get(sites_,i).host],"\t"))}
+  }
+  ^str_concat(str_join(out,"\n"),"\n")
+}
+f/connect(fd:I,a:I)>I/io,state{
+  r:=of(fd)
+  ?r==0{^-9}
+  ?g(r,0)!=3{^-101}
+  port:=bit_and(ffi_get(a,2,1),255)*256+bit_and(ffi_get(a,3,1),255)
+  to:=[]
+  from:=4
+  n:=4
+  ?ffi_get(a,0,2)==10{
+    from=8
+    n=16
+  }
+  %i~range(0,n){to=push(to,bit_and(ffi_get(a,from+i,1),255))}
+  %i~range(0,len(sites_)){
+    ?get(sites_,i).port==port and place(i)==to{
+      _a:=p(r,8,i+1)
+      ^0
+    }
+  }
+  ^-111
+}
+/// what was sent and nobody answered goes to the function of the site, and what it gives is what came
+f/asked(r:I)>I/io,ffi,state{
+  n:=g(r,40)
+  ?n==0{^0}
+  sent:=mem_bytes(g(r,32),n)
+  _a:=p(r,40,0)
+  f:=get(sites_,g(r,8)-1).f
+  said_:=bytes(f(sent))
+  ?g(r,80)==g(r,64){
+    _a=p(r,64,0)
+    _a=p(r,80,0)
+  }
+  ^more(r,56,bytes_mem(said_),len(said_))
+}
+f/address(fd:I,b:I,size:I)>I/io,ffi,state{
+  r:=of(fd)
+  ?r==0{^-9}
+  ?g(r,0)!=3 and g(r,0)!=5{^-88}
+  _a:=c_zero(b,least(16,ffi_get(size,0,4)))
+  _a=ffi_put(b,0,2,2)
+  _a=ffi_put(b,2,1,156)
+  _a=ffi_put(b,3,1,64)
+  _a=ffi_put(b,4,1,127)
+  _a=ffi_put(b,7,1,1)
+  _a=ffi_put(size,0,4,16)
+  ^0
+}
+/// what is open here always has an answer: nothing else can come
+f/poll(m:I,n_:I,ms:I)>I/io,state{
+  n:=low(n_)
+  got:=0
+  %i~range(0,n){
+    there_:=0
+    ?of(ffi_get(m,i*8,4))!=0{there_=bit_and(ffi_get(m,i*8+4,2),5)}
+    _a:=ffi_put(m,i*8+6,2,there_)
+    ?there_!=0{got=got+1}
+  }
+  ^ends(got,ms)
+}
+f/ends(got:I,ms:I)>I/io{
+  ?got>0{^got}
+  ?ms<0{_a:=sys.fail("fake: the program waits without a limit for something that is not in that world")}
+  _a:=wait(ms)
+  ^0
+}
+f/hears(how:I,fd:I,e:I)>I/io,state{
+  r:=of(fd)
+  ?r==0{^-1}
+  ?how==2{
+    _a:=p(r,88,0)
+    ^0
+  }
+  ?how==3 and g(r,88)==0{^-2}
+  _a:=p(r,88,bit_and(ffi_get(e,0,4),4294967295))
+  _a=p(r,96,ffi_get(e,4,8))
+  ^0
+}
+f/heard(e:I,most:I,ms:I)>I/io,state{
+  got:=0
+  %i~range(0,MOST()){
+    r:=row(i)
+    ?g(r,0)!=0 and g(r,88)!=0 and got<most{
+      is:=bit_and(g(r,88),5)
+      ?is!=0{
+        _a:=ffi_put(e,got*12,4,is)
+        _a=ffi_put(e,got*12+4,8,g(r,96))
+        ?bit_and(g(r,88),1073741824)!=0{_a=p(r,88,0)}
+        got=got+1
+      }
+    }
+  }
+  ^ends(got,ms)
+}
+/// what http_get asks: + and the page, or - and why there is none
+f/page_of(url:S)>S/io,state{
+  i:=str_find(url,"://")
+  ?i<0{^str_concat("-not a web address: ",url)}
+  rest:=str_slice(url,i+3,str_len(url))
+  k:=str_find(rest,"/")
+  way:="/"
+  ?k>=0{
+    way=str_slice(rest,k,str_len(rest))
+    rest=str_slice(rest,0,k)
+  }
+  host:=str_lower(rest)
+  port:=80
+  ?str_slice(url,0,i)=="https"{port=443}
+  k=str_len(host)-tail(str_replace(host,":","/"))
+  ?k>0{
+    port=sys.int_or(str_slice(host,k,str_len(host)),0)
+    host=str_slice(host,0,k-1)
+  }
+  %s~sites_{?s.host==host and s.port==port{
+    f:=s.f
+    got:=words_of(bytes(f(bytes(str_join(["GET ",way," HTTP/1.1\r\nHost: ",rest,"\r\nConnection: close\r\n\r\n"],"")))))
+    b:=str_find(got,"\r\n\r\n")
+    ?str_find(got,"HTTP/")!=0 or b<0{^"-the answer is not HTTP: a site of the web gives fake.page(200,text)"}
+    status:=str_slice(got,9,12)
+    ?str_slice(status,0,1)!="2"{^str_concat("-the server answered ",status)}
+    ^str_concat("+",str_slice(got,b+4,str_len(got)))
+  }}
+  ^str_join(["-connection failed: there is no ",host,":",str_int(port)," in that world"],"")
+}

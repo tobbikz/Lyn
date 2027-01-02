@@ -673,6 +673,146 @@ h_str_hex:
 	popq	%rbp
 	jmp	sp_int
 
+/* ---- A world of its own (std/fake.lyn). While sys_as runs its second argument, what the program asks the system goes to the first one: a function that gets
+ * where the number of the call and its 6 arguments are, 8 bytes each, and gives what the system would: below 0 a mistake, or SY_TRUE, and then the system
+ * is asked. What that function asks itself goes to the system. Memory, who we are, and the first three files never come to it: it is not asked while the
+ * collector or the compiler are in the middle of something */
+	.set	SY_TRUE, -9999
+	.globl	h_sys_as
+h_sys_as:					/* sys_as(f, work) > what work gave */
+	subq	$152, %rsp			/* 0 f  40 work  80 the f of before  120 whether there was one, and its clock */
+	movl	$2, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	movq	%rsp, %rdx
+	call	sp_eval
+	movl	$1, %edi
+	leaq	40(%rsp), %rdx
+	call	sp_eval
+	leaq	sy_fn(%rip), %rsi
+	leaq	80(%rsp), %rdi
+	movl	$5, %ecx
+	rep movsq
+	movl	sy_on(%rip), %eax
+	movq	%rax, 120(%rsp)
+	movq	sy_clock(%rip), %rax
+	movq	%rax, 128(%rsp)
+	movq	%rsp, %rsi
+	leaq	sy_fn(%rip), %rdi
+	movl	$5, %ecx
+	rep movsq
+	xorl	%edi, %edi			/* what was written before goes where it went */
+	call	fflush@PLT
+	movl	$1, sy_on(%rip)
+	movq	%r15, %rdi
+	leaq	40(%rsp), %rsi
+	xorl	%edx, %edx
+	xorl	%ecx, %ecx
+	call	nat_callv
+	movq	120(%rsp), %rax
+	movl	%eax, sy_on(%rip)
+	movq	128(%rsp), %rax
+	movq	%rax, sy_clock(%rip)
+	leaq	80(%rsp), %rsi
+	leaq	sy_fn(%rip), %rdi
+	movl	$5, %ecx
+	rep movsq
+	addq	$152, %rsp
+	ret
+	.globl	h_sys_clock
+h_sys_clock:					/* sys_clock(ms): from now on the clock says that, 0 the true one > what was set before. Below 0 it only says it */
+	pushq	%rbx
+	movl	$1, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	call	sp_argi
+	movq	sy_clock(%rip), %rdi
+	testq	%rax, %rax
+	js	1f
+	movq	%rax, sy_clock(%rip)
+1:	popq	%rbx
+	jmp	sp_int
+
+/* eax the number, rdi rsi rdx rcx r8 r9 its arguments > rax, as sys_go: nobody loses a register but rax, rcx, r10 and r11 */
+	.globl	sy_go
+	.type	sy_go, @function
+sy_go:
+	cmpl	$0, sy_in(%rip)
+	jne	sys_true
+	cmpl	$20, %eax			/* read, write, readv and writev of the first three files */
+	ja	1f
+	cmpl	$3, %edi
+	jae	1f
+	cmpl	$1, %eax
+	jbe	sys_true
+	cmpl	$19, %eax
+	jae	sys_true
+1:	cmpl	$9, %eax			/* a file of that world in memory; without a file it is only memory */
+	jne	11f
+	cmpl	$3, %r8d
+	jge	2f
+11:	cmpl	$320, %eax
+	jae	2f
+	leaq	sy_pass(%rip), %r10
+	btl	%eax, (%r10)
+	jc	sys_true
+2:	pushq	%rbp
+	movq	%rsp, %rbp
+	subq	$416, %rsp
+	andq	$-16, %rsp			/* 0 the call  56 the argument  96 the answer  144 on, xmm0 to xmm15 */
+	movl	%eax, %eax
+	movq	%rax, (%rsp)
+	movq	%rdi, 8(%rsp)
+	movq	%rsi, 16(%rsp)
+	movq	%rdx, 24(%rsp)
+	movq	%rcx, 32(%rsp)
+	movq	%r8, 40(%rsp)
+	movq	%r9, 48(%rsp)
+	.irp	r, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+	movups	%xmm\r, 144+16*\r(%rsp)
+	.endr
+	movq	$1, 56(%rsp)
+	movq	%rsp, 64(%rsp)
+	movq	$0, 72(%rsp)
+	movq	$0, 80(%rsp)
+	movq	$0, 88(%rsp)
+	movl	$1, sy_in(%rip)
+	leaq	96(%rsp), %rdi
+	leaq	sy_fn(%rip), %rsi
+	leaq	56(%rsp), %rdx
+	movl	$1, %ecx
+	call	nat_callv
+	movl	$0, sy_in(%rip)
+	.irp	r, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+	movups	144+16*\r(%rsp), %xmm\r
+	.endr
+	movq	104(%rsp), %r10
+	movq	(%rsp), %rax
+	movq	8(%rsp), %rdi
+	movq	16(%rsp), %rsi
+	movq	24(%rsp), %rdx
+	movq	32(%rsp), %rcx
+	movq	40(%rsp), %r8
+	movq	48(%rsp), %r9
+	leave
+	cmpq	$SY_TRUE, %r10
+	je	sys_true
+	movq	%r10, %rax
+	cmpq	$-4096, %rax
+	ja	3f
+	ret
+3:	negl	%eax
+	movl	%eax, errno(%rip)
+	movq	$-1, %rax
+	ret
+	.size	sy_go, .-sy_go
+
+	.globl	sy_on, sy_in, sy_clock, sy_fn
+	.comm	sy_on, 4, 4
+	.comm	sy_in, 4, 4
+	.comm	sy_clock, 8, 8
+	.comm	sy_fn, 40, 16			/* the collector looks here */
+
 	.section	.rodata
 f_null:	.string	"E517: ffi: null address (missing library or symbol?)"
 f_lib:	.string	"E516: %s: Lyn loads no libraries of others; ffi_sym(0, name) has our own functions"
@@ -681,6 +821,11 @@ f_out:	.string	"E517: memory: %lld bytes at %lld are out of what ffi_mem gave, t
 f_gone:	.string	"E517: memory: it was given back with ffi_free"
 f_size:	.string	"E517: ffi: size must be 1, 2, 4 or 8"
 f_empty: .string ""
+	.balign	4
+sy_pass: .long	0x1e00ee00, 0x80000080, 0x0, 0x200594e, 0x20000008, 0x4000000, 0x0, 0x480, 0x0, 0x40000008	/* mmap mprotect munmap rt_sig* mremap madvise getpid uname getrlimit getrusage sysinfo get*id prctl gettid exit tgkill epoll_create1 getrandom */
+	.globl	n_sys_as, n_sys_clock
+n_sys_as: .string "sys_as"
+n_sys_clock: .string "sys_clock"
 	.globl	n_ffi_lib, n_ffi_sym, n_ffi_call, n_ffi_callf, n_ffi_int, n_ffi_mem, n_ffi_free
 	.globl	n_ffi_get, n_ffi_put, n_ffi_getf, n_ffi_putf, n_ffi_str
 n_ffi_lib: .string "ffi_lib"

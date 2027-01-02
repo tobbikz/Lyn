@@ -229,6 +229,8 @@ Expectations are `//` comments; each test runs once:
 | `// args: --flag` | run once as `lyn --flag FILE` |
 | `// limit: 90` | it may take so many seconds (the others, 10, or `-t`). On a loaded Windows a start of a program takes some 200 ms: a test that starts more than 30 needs it |
 
+Code that uses files, the clock or the network is tested in a world of the test: [FAKE.md](FAKE.md).
+
 A failed test prints `lyn qa` of that file, so that one test can be run again. A test with a line `// seed: N` or `// env: LYN_SEED=N` prints `LYN_SEED=N` in that command. `lyn qa /tmp/show1096_1000/plain.lyn` of a failing test printed:
 
 ```text

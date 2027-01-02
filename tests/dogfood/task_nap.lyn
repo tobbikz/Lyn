@@ -1,0 +1,11 @@
+// expect: 2 [7,7]
+// A program with a function called `nap`: sleep_ms in a task called that one and not the one of std/task.lyn, and it ended with E506.
+m/task_nap
+i/task
+f/nap(ms:I)>I/io{
+  _a:=sleep_ms(ms)
+  ^7
+}
+f/main()>U/io{
+  #task.all([||nap(2),||nap(1)]){Ok(v)>{print(str_join([str_int(len(v)),json_stringify(v)]," "))} Err(e)>{print(e)}}
+}

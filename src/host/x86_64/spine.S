@@ -6945,6 +6945,8 @@ sp_tab:
 	.quad	n_world_drop_stash, h_world_drop_stash
 	/* sleep_ms (async) */
 	.quad	n_sleep_ms, h_sleep_ms
+	.quad	n_sys_as, h_sys_as
+	.quad	n_sys_clock, h_sys_clock
 	.quad	n_stack_new, h_stack_new
 	.quad	n_stack_go, h_stack_go
 	.quad	n_stack_gave, h_stack_gave

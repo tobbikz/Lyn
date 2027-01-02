@@ -28,7 +28,8 @@ f/state()>I/io{
 }
 /// the first time
 f/first(z:I)>I/io{
-  _b:=stack_room(nap)
+  /// as a closure: by its name it would be the nap of who sleeps, when a program has one
+  _b:=stack_room(|ms|nap(ms))
   ?g(z,0)==0{
     _a:=mem_ints(z,0,1,ffi_mem(16*192),16,0,0-1,0-1)
     _a=mem_ints(z,48,0,0,0-1,0,0,0)

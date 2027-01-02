@@ -2338,7 +2338,21 @@ kit_fetch:
 	pushq	%rbx
 	pushq	%r12
 	subq	$8232, %rsp			/* 0 what to run (3)  24 its errors  32 what they say */
-	leaq	k_fetch(%rip), %rax
+	cmpl	$0, sy_on(%rip)			/* in a world of its own no program is started: std/fake.lyn has the page, + and it, or - and why not */
+	je	1f
+	movl	$9001, %eax
+	call	sy_go
+	cmpb	$'+', (%rax)
+	leaq	1(%rax), %rsi
+	leaq	e_fetch(%rip), %rdi
+	jne	9f
+	leaq	k_none(%rip), %rdi
+	call	al_acat
+	addq	$8232, %rsp
+	popq	%r12
+	popq	%rbx
+	ret
+1:	leaq	k_fetch(%rip), %rax
 	movq	%rax, (%rsp)
 	movq	%rdi, 8(%rsp)
 	movq	$0, 16(%rsp)
