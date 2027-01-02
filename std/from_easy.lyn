@@ -59,12 +59,12 @@ f/letter(c:I)>B{^(c>=97 and c<=122) or (c>=65 and c<=90) or c==95 or c>127}
 f/digit(c:I)>B{^c>=48 and c<=57}
 /// two signs that are one
 f/pair(s:S)>B{
-  %p~["==","!=","<=",">=","&&","||","=>","..","+=","-=","*=","/=","%=","++","--"]{?p==s{^true}}
+  %p~["==","!=","<=",">=","&&","||","=>","..","+=","-=","*=","/=","%=","++","--","<<","&=","|=","^="]{?p==s{^true}}
   ^false
 }
 /// after one of these a line goes on
 f/open_end(s:S)>B{
-  %p~["+","-","*","/","%","==","!=","<=",">=","<","&&","||","=>","..","=","+=","-=","*=","/=","%=",",","(","[",".",":","and","or","not"]{?p==s{^true}}
+  %p~["+","-","*","/","%","==","!=","<=",">=","<","&&","||","=>","..","=","+=","-=","*=","/=","%=",",","(","[",".",":","and","or","not","<<","&","|","^","~","&=","|=","^=","<<="]{?p==s{^true}}
   ^false
 }
 /// the tokens, as [kind, text, line, column], and the comments, as [line, text, alone]
@@ -174,8 +174,12 @@ f/lex(text:S,file:S,line0:I,col0:I)>Lex/io,ffi{
               ?j<n and ffi_get(p+j,0,1)<128 and pair(cut(p,i,j+1))==true{
                 s=cut(p,i,j+1)
                 j=j+1
+                ?s=="<<" and ffi_get(p+j,0,1)==61{
+                  s="<<="
+                  j=j+1
+                }
               }
-              ?str_contains("(){}[]<>=!+-*/%,.:;?&|",str_slice(s,0,1))==false or s=="&" or s=="|"{bad(line,col,str_join(["there is no sign `",s,"`"],""),file)}
+              ?str_contains("(){}[]<>=!+-*/%,.:;?&|^~",str_slice(s,0,1))==false{bad(line,col,str_join(["there is no sign `",s,"`"],""),file)}
               ?s=="(" or s=="[" or s=="{"{open=str_concat(s,open)}
               ?s==")" or s=="]" or s=="}"{open=str_slice(open,1,str_len(open))}
               ?s==";"{toks=push(toks,["6",";",str_int(line),str_int(col)])}:{toks=push(toks,["5",s,str_int(line),str_int(col)])}
@@ -356,6 +360,32 @@ f/typed(c:C,i:I)>I/io,ffi{
   ^0
 }
 
+/// bits: what each sign is in the compact form, "" it is none of them. >> and >>> are two and three tokens, as list<list<int>> ends with them too
+f/bits(s:S)>S{
+  i:=0
+  %x~["&","|","^","<<",">>",">>>","%"]{
+    ?s==x{^get(["bit_and","bit_or","bit_xor","shl","shr","shr0","mod"],i)}
+    i=i+1
+  }
+  ^""
+}
+/// how many > there are here, one after another: 2 and 3 are a sign. With a = after them it is another one, and then less than 0
+f/rights(c:C)>I/io,ffi{
+  z:=c.z
+  i:=at(z)
+  n:=0
+  @tk(z,i+n,0)==5 and get(c.t,i+n)==">" and (n==0 or tk(z,i+n,2)==tk(z,i+n-1,2)+1 and tk(z,i+n,1)==tk(z,i,1)){n=n+1}
+  ?n>0 and tk(z,i+n,0)==5 and get(c.t,i+n)==">=" and tk(z,i+n,2)==tk(z,i+n-1,2)+1 and tk(z,i+n,1)==tk(z,i,1){^0-n-1}
+  ^n
+}
+/// the same as holds, for who reads: bits hold more than a comparison, and less than a sum
+f/binds(s:S)>I{
+  ?s=="|"{^41}
+  ?s=="^"{^42}
+  ?s=="&"{^43}
+  ?s=="<<" or s==">>" or s==">>>"{^44}
+  ^holds(s)*10
+}
 /// an operator and how much it holds, or 0
 f/holds(s:S)>I{
   ?s=="||" or s=="or"{^1}
@@ -369,18 +399,30 @@ f/expr(c:C,least:I)>I/io,ffi{
   a:=0
   ?sees(c,"not")==true or sees(c,"!")==true{
     i:=step(c)
-    a=node(c.z,7,i,expr(c,3),0)
+    a=node(c.z,7,i,expr(c,30),0)
   }:{a=unary(c)}
-  @kind(c)!=4 and kind(c)<6 and own(c)==false and holds(now(c))>=least and holds(now(c))>0{
-    h:=holds(now(c))
+  @kind(c)!=4 and kind(c)<6 and own(c)==false{
+    s:=now(c)
+    more:=0
+    ?s==">"{
+      more=rights(c)
+      /// >>= changes what is before it
+      ?more<0 or more>3{^a}
+      ?more==2{s=">>"}
+      ?more==3{s=">>>"}
+    }
+    h:=binds(s)
+    ?h==0 or h<least{^a}
     i:=step(c)
-    ?h==4 and nd(c.z,a,0)==5 and nd(c.z,a,5)==0 and holds(get(c.t,nd(c.z,a,1)))==4{fail(c,i,"one comparison after another: join them with `and`")}
+    ?more>1{%_k~range(1,more){_i:=step(c)}}
+    ?h==40 and nd(c.z,a,0)==5 and nd(c.z,a,5)==0 and holds(op(c,a))==4{fail(c,i,"one comparison after another: join them with `and`")}
     a=node(c.z,5,i,a,expr(c,h+1))
+    ?more>1{ns(c.z,a,8,more)}
   }
   ^a
 }
 f/unary(c:C)>I/io,ffi{
-  ?sees(c,"-")==true{
+  ?sees(c,"-")==true or sees(c,"~")==true{
     i:=step(c)
     ^node(c.z,6,i,unary(c),0)
   }
@@ -622,7 +664,18 @@ f/statement(c:C)>I/io,ffi{
   }
   a:=expr(c,0)
   o:=now(c)
-  ?kind(c)==5 and (o=="=" or o=="+=" or o=="-=" or o=="*=" or o=="/=" or o=="%=" or o=="++" or o=="--"){
+  far:=0
+  ?kind(c)==5 and o==">"{far=0-rights(c)}
+  ?far==2 or far==3{
+    j:=at(z)
+    %_k~range(0,far){_i:=step(c)}
+    k:=nd(z,a,0)
+    ?k!=4 and k!=9 and k!=10{fail(c,j,"only a name, a field or a place `xs[0]` changes")}
+    b:=node(z,5,j,a,expr(c,0))
+    _i:=ns(z,b,8,far)
+    ^node(z,30,j,a,b)
+  }
+  ?kind(c)==5 and (o=="=" or o=="+=" or o=="-=" or o=="*=" or o=="/=" or o=="%=" or o=="++" or o=="--" or o=="&=" or o=="|=" or o=="^=" or o=="<<="){
     j:=step(c)
     k:=nd(z,a,0)
     ?k!=4 and k!=9 and k!=10{fail(c,j,"only a name, a field or a place `xs[0]` changes")}
@@ -848,6 +901,8 @@ f/more_table()>L[S]{^[
   "?;?>B:canon_eq happens_before ns_and",
   "?;?;?>?:ccx jvp lod_pick ns_ok toffoli",
   "?;?;?>I:clamp",
+  "I;I>I:bit_and bit_or bit_xor shl shr shr0 mod",
+  "I>I:bit_not",
   ">I:clock_now clock_tick",
   "S>?:constitution_get degrade_route dict_get future_claim graft_get half_get handshake_parse label_of latent_get lineage_parents locality_get",
   "S>?:merge_minds_get provenance_parse resonate_get scar_why schema_get shape_of stream_take tui_footer tui_footer_brand tui_line tui_masthead",
@@ -1233,6 +1288,10 @@ f/type_of(c:C,n:I)>I/io,ffi{
   ?k==17{^typ(c,a)}
   ?k==6{
     t:=typ(c,a)
+    ?get(c.t,tok)=="~"{
+      an_int(c,tok,"~",t)
+      ^con(c,"I")
+    }
     ?tk_of(z,t)==0{unify(c,t,ty(z,2,0,0,0))}
     ?tk_of(z,t)==1 and tname(c,t)!="I" and tname(c,t)!="F" and tname(c,t)!="Json"{fail(c,tok,str_join(["`-` is for numbers, and this is a ",say(c,t)],""))}
     ^t
@@ -1246,6 +1305,11 @@ f/type_of(c:C,n:I)>I/io,ffi{
     _i:=typ(c,a)
     _i:=typ(c,b)
     h:=holds(op(c,n))
+    ?bits(op(c,n))!=""{
+      an_int(c,tok,op(c,n),nd(z,a,6))
+      an_int(c,tok,op(c,n),nd(z,b,6))
+      ^con(c,"I")
+    }
     ?h<=2{
       _i:=flow(c,con(c,"B"),a)
       _i:=flow(c,con(c,"B"),b)
@@ -1315,9 +1379,20 @@ f/type_of(c:C,n:I)>I/io,ffi{
   ?k==8{^call(c,n)}
   ^anew(c)
 }
+/// what is at the side of a sign of bits is an int
+f/an_int(c:C,tok:I,s:S,t:I)>I/io,ffi{
+  ?tname(c,t)!="Json" and unify(c,t,con(c,"I"))==false{fail(c,tok,str_join(["`",s,"` is for int, and this is a ",say(c,t)],""))}
+  ^0
+}
 f/op(c:C,n:I)>S/io,ffi{
   s:=get(c.t,nd(c.z,n,1))
-  ?s=="+=" or s=="-=" or s=="*=" or s=="/=" or s=="%=" or s=="++" or s=="--"{^str_slice(s,0,1)}
+  ?s=="+=" or s=="-=" or s=="*=" or s=="/=" or s=="%=" or s=="++" or s=="--" or s=="&=" or s=="|=" or s=="^="{^str_slice(s,0,1)}
+  ?s=="<<="{^"<<"}
+  ?s==">"{
+    k:=nd(c.z,n,8)
+    ?k==2{^">>"}
+    ?k==3{^">>>"}
+  }
   ^s
 }
 f/closure(c:C,n:I)>I/io,ffi{
@@ -1935,6 +2010,7 @@ f/side(o:W,n:I,least:I)>S/io,ffi{
   k:=nd(c.z,n,0)
   ?k==7 or k==14{^str_join(["(",s,")"],"")}
   ?k==5 and nd(c.z,n,9)==0 and joined(c,n)==false{
+    ?bits(op(c,n))!=""{^s}
     ?holds(op(c,n))<least{^str_join(["(",s,")"],"")}
     /// after a==P{x:1} the reader of Lyn takes no and
     ?str_slice(s,str_len(s)-1,str_len(s))=="}"{^str_join(["(",s,")"],"")}
@@ -1990,6 +2066,11 @@ f/named(s:S)>S{
   ^s
 }
 f/name_of(c:C,tok:I)>S{^named(get(c.t,tok))}
+/// the function of a sign, that the program may not have as one of its own
+f/bit_name(c:C,tok:I,s:S)>S/io{
+  ?map_or(c.fns,s,0)>0{fail(c,tok,str_join(["this sign is the function `",s,"`, and the program has another one with that name: call it otherwise"],""))}
+  ^s
+}
 f/plain(o:W,n:I)>S/io,ffi{
   c:=o.c
   z:=c.z
@@ -2014,7 +2095,10 @@ f/plain(o:W,n:I)>S/io,ffi{
   ?k==16{^"None"}
   ?k==19{^tstr(c,a)}
   ?k==17{^ex(o,a)}
-  ?k==6{^str_concat("-",side(o,a,7))}
+  ?k==6{
+    ?get(c.t,tok)=="~"{^str_join([bit_name(c,tok,"bit_not"),"(",ex(o,a),")"],"")}
+    ^str_concat("-",side(o,a,7))
+  }
   ?k==7{^str_join(["not (",ex(o,a),")"],"")}
   ?k==5{
     p:=op(c,n)
@@ -2024,6 +2108,11 @@ f/plain(o:W,n:I)>S/io,ffi{
       ?len(out)==1{^get(out,0)}
       ?len(out)==2{^str_join(["str_concat(",str_join(out,","),")"],"")}
       ^str_join(["str_join([",str_join(out,","),"],\"\")"],"")
+    }
+    ?bits(p)!=""{
+      /// a program may have a function of its own called mod
+      ?p=="%" and map_or(c.fns,"mod",0)>0{^str_join(["easy_rest(",ex(o,a),",",ex(o,b),")"],"")}
+      ^str_join([bit_name(c,tok,bits(p)),"(",ex(o,a),",",ex(o,b),")"],"")
     }
     h:=holds(p)
     ?p=="&&"{p="and"}
@@ -2038,15 +2127,6 @@ f/plain(o:W,n:I)>S/io,ffi{
       /// a==b==c is no text of Lyn
       ?h==4{x=side(o,a,5)}:{x=side(o,a,h)}
       y=side(o,b,h+1)
-    }
-    ?p=="%"{
-      ?tname(c,nd(z,n,6))=="F"{fail(c,tok,"`%` is for int")}
-      ?plain_one(z,a)==true and plain_one(z,b)==true{
-        x=ex(o,a)
-        y=ex(o,b)
-        ^str_join(["(",x,"-",over(x),"/",y,"*",y,")"],"")
-      }
-      ^str_join(["easy_rest(",ex(o,a),",",ex(o,b),")"],"")
     }
     ?h<=2{p=str_join([" ",p," "],"")}
     /// m/2 begins a module, f/2 a function
@@ -2116,10 +2196,6 @@ f/plain(o:W,n:I)>S/io,ffi{
   ?k==8{^call_of(o,n)}
   ^""
 }
-/// a name or a number
-f/plain_one(z:I,n:I)>B/io,ffi{^nd(z,n,0)==1 or nd(z,n,0)==4}
-/// m/2 begins a module and f/2 a function, so that the name goes in ( )
-f/over(x:S)>S{?letter_head(x)==true{^str_join(["(",x,")"],"")} ^x}
 f/letter_head(s:S)>B{^s=="m" or s=="i" or s=="f" or s=="r" or s=="e"}
 /// is it a function of a module? A name that is a variable has a type
 f/mod_of(c:C,n:I)>S/io,ffi{

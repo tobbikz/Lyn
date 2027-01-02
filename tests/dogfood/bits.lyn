@@ -1,0 +1,141 @@
+// expect: 0 wrong of 1839
+// expect: 0 wrong of 1839
+// expect: places: E517 E517 E517 E517 E517 E517
+// expect: by 0: E514 E514
+// expect: another type: E319 E319
+// expect: the easy form: -7 2 3 | 8 14 6 -13 | 48 -4 15 | 1 true
+// expect: there and back: the same
+// expect: what it cannot be: 5 of 5
+// limit: 60
+// #1202: bit_and bit_or bit_xor bit_not shl shr shr0 mod, and & | ^ ~ << >> >>> % of the easy form. What each one gives is compared with what the digits of the numbers in base 2 say.
+m/bits_test
+i/proc
+i/sys
+/// the 64 digits of a number, the lowest first
+f/digits(x:I)>L[I]{
+  out:=[]
+  %i~range(0,64){
+    h:=x/2
+    ?x<0 and h*2!=x{h=h-1}
+    out=push(out,x-h*2)
+    x=h
+  }
+  ^out
+}
+/// the number of 64 digits
+f/number(d:L[I])>I{
+  n:=0-get(d,63)
+  %i~range(0,63){n=n*2+get(d,62-i)}
+  ^n
+}
+f/slow(k:I,a:I,b:I)>I{
+  x:=digits(a)
+  y:=digits(b)
+  out:=[]
+  %i~range(0,64){
+    p:=get(x,i)
+    q:=get(y,i)
+    r:=p*q
+    ?k==1{r=p+q-p*q}
+    ?k==2{r=p+q-2*p*q}
+    ?k==3{r=1-p}
+    ?k==4{r=get_or(x,i-b,0)}
+    ?k==5{r=get_or(x,i+b,get(x,63))}
+    ?k==6{r=get_or(x,i+b,0)}
+    out=push(out,r)
+  }
+  ^number(out)
+}
+f/quick(k:I,a:I,b:I)>I{
+  ?k==0{^bit_and(a,b)}
+  ?k==1{^bit_or(a,b)}
+  ?k==2{^bit_xor(a,b)}
+  ?k==3{^bit_not(a)}
+  ?k==4{^shl(a,b)}
+  ?k==5{^shr(a,b)}
+  ^shr0(a,b)
+}
+/// what is left: of the smallest number by -1 it is 0, and there is no a/b
+f/rest(a:I,b:I)>I{
+  ?b==0-1{^0}
+  ^a-a/b*b
+}
+/// the same by functions that are values: nobody knows there what they take
+f/given(k:I,a:I,b:I)>I{
+  g:=get([|x|bit_and(get(x,0),get(x,1)),|x|bit_or(get(x,0),get(x,1)),|x|bit_xor(get(x,0),get(x,1)),|x|bit_not(get(x,0)),|x|shl(get(x,0),get(x,1)),|x|shr(get(x,0),get(x,1)),|x|shr0(get(x,0),get(x,1))],k)
+  ^get(list_map([[a,b]],g),0)
+}
+f/all(by:B)>I/io{
+  low:=0-9223372036854775807-1
+  xs:=[0,1,2,7,255,4096,2147483647,4294967296,9223372036854775807,low,low+1,0-1,0-2,0-255,0-4294967297]
+  bad:=0
+  n:=0
+  %a~xs{
+    %b~xs{
+      %k~range(0,4){
+        v:=0
+        ?by{v=given(k,a,b)}:{v=quick(k,a,b)}
+        n=n+1
+        ?v!=slow(k,a,b){bad=bad+1 print(str_join([str_int(k),str_int(a),str_int(b),str_int(v)]," "))}
+      }
+      ?b!=0{
+        v:=mod(a,b)
+        ?by{v=get(list_map([a],|x|mod(x,b)),0)}
+        n=n+1
+        ?v!=rest(a,b){bad=bad+1 print(str_join(["mod",str_int(a),str_int(b),str_int(v)]," "))}
+      }
+    }
+    %b~[0,1,31,32,62,63,8,5,17,40,55,3,61,33,7,2]{
+      %k~range(4,7){
+        v:=0
+        ?by{v=given(k,a,b)}:{v=quick(k,a,b)}
+        n=n+1
+        ?v!=slow(k,a,b){bad=bad+1 print(str_join([str_int(k),str_int(a),str_int(b),str_int(v)]," "))}
+      }
+    }
+    ?a>=0{
+      /// a number that is written
+      n=n+1
+      ?bit_and(a,255)!=slow(0,a,255) or mod(a,8)!=a-a/8*8 or shr0(a,4)!=slow(6,a,4) or mod(a,0-7)!=a-a/7*7{bad=bad+1 print(str_concat("written ",str_int(a)))}
+    }
+  }
+  print(str_join([str_int(bad),"wrong of",str_int(n)]," "))
+  ^bad
+}
+/// the number of the error that the program ends with, "" none
+f/error(me:S,file:S,line:S)>S/io,fs{
+  write_file(file,str_join(["m/e\nf/n(x:S)>I{^str_len(x)}\nf/main()>U/io{print(",line,")}\n"],""))
+  said:=get(proc.run([me,file],[],"",20000),1)
+  i:=str_find(said,": E")
+  ?i<0{^str_trim(said)}
+  ^str_slice(said,i+2,i+6)
+}
+f/main()>U/io,fs{
+  _a:=all(false)
+  _a=all(true)
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("bits",str_int(sys.pid())))
+  file:=sys.join(d,"e.lyn")
+  out:=[]
+  %x~["shl(1,64)","shr(1,0-1)","shr0(1,99)","shl(1,n(\"\")-1)","shr(n(\"a\"),n(\"a\")+63)","shr0(1,n(\"\")-1)"]{out=push(out,error(me,file,x))}
+  print(str_concat("places: ",str_join(out," ")))
+  print(str_join(["by 0:",error(me,file,"mod(1,0)"),error(me,file,"mod(1,n(\"\"))")]," "))
+  print(str_join(["another type:",error(me,file,"shl(\"a\",1)"),error(me,file,"bit_and(1.5,1)")]," "))
+  easy:=str_join(["a = 12","b = 10","x = -7","x |= 1","y = 9","y >>= 2","z = -1","z >>>= 62","print(\"the easy form: {x} {y} {z} | {a & b} {a | b} {a ^ b} {~a} | {1 + 2 << 4} {-16 >> 2} {-16 >>> 60} | {7 % 2} {a & 4 == 4}\")",""],"\n")
+  write_file(file,easy)
+  one:=get(proc.run([me,file],[],"",20000),1)
+  print(str_trim(one))
+  write_file(file,get(proc.run([me,"compact",file],[],"",20000),1))
+  two:=get(proc.run([me,file],[],"",20000),1)
+  write_file(file,get(proc.run([me,"easy",file],[],"",20000),1))
+  text:=read_file(file)
+  three:=get(proc.run([me,file],[],"",20000),1)
+  ?one==two and two==three and str_contains(text,"a & 4") and str_contains(text,">>> 60") and str_contains(text,"~a"){print("there and back: the same")}:{print(str_join([two,three,text],"|"))}
+  no:=0
+  %x~[["print(1.5 & 2)","`&` is for int"],["print(\"a\" << 2)","`<<` is for int"],["print(5.5 % 2)","`%` is for int"],["fn shl(a) { return a }\nprint(shl(1) << 2)","the function `shl`"],["fn mod(a, b) { return 9 }\nprint(mod(1, 2), 7 % 4)","9 3"]]{
+    write_file(file,str_concat(get(x,0),"\n"))
+    ?str_contains(get(proc.run([me,file],[],"",20000),1),get(x,1)){no=no+1}:{print(get(x,0))}
+  }
+  print(str_join(["what it cannot be: ",str_int(no)," of 5"],""))
+  gone:=sys.remove_tree(d)
+}

@@ -24,7 +24,7 @@
 	.globl	jpackable, jpk, nat_grows, nat_pushi, nat_pushf
 	.globl	jrange, nat_packed, nat_getout_c
 	.globl	jem, jnewl, jhere, jjump, jindex, jcallq, jrel, je4, jt, jslot, juser, jres, jkit, jsign, jadd, jloopv, jwalk, jwrites, juses, jc_int
-	.globl	jc_flo, jk_range, jk_else, jp, jb, jline, jlined, jfast, jsp, jfix, jlab, jn, jv, jfn, jpass, jchg, jmul, jno, nat_ovf_c, nat_toint_c, nat_null_c, nat_div0_c
+	.globl	jc_flo, jk_range, jk_else, jp, jb, jline, jlined, jfast, jsp, jfix, jlab, jn, jv, jfn, jpass, jchg, jmul, jno, nat_ovf_c, nat_toint_c, nat_null_c, nat_div0_c, nat_shift_c
 	.set	RET, -88
 	.set	jdummy, run_loc_arr+16384	/* the line of a call that is deeper than there are lines */
 	.bss
@@ -578,6 +578,8 @@ jres:
 	movl	$6, %eax
 	cmpl	$K_AT, %ecx
 	je	5f
+	cmpl	$K_BIT, %ecx
+	jae	42f
 	cmpl	$K_STRICT, %ecx
 	je	5f
 	cmpl	$K_CODE, %ecx
@@ -744,6 +746,7 @@ jkit0:
 	.set	K_COL, 25
 	.set	K_ROW, 26
 	.set	K_ROWS, 27
+	.set	K_BIT, 0x80				/* bits and what is left of a division: from here on, by which one: 0 or 1 xor 2 and 3 shl 4 shr 5 shr0 6 mod 7 not */
 jk_names:
 	JK	K_BE, mem_be
 	JK	K_GET, ffi_get
@@ -767,6 +770,14 @@ jk_names:
 	JK	K_STRICTI, abs
 	JK	K_STRICT, json_parse
 	JK	K_STRICTI, now_ms
+	JK	K_BIT+0, bit_or
+	JK	K_BIT+1, bit_xor
+	JK	K_BIT+2, bit_and
+	JK	K_BIT+3, shl
+	JK	K_BIT+4, shr
+	JK	K_BIT+5, shr0
+	JK	K_BIT+6, mod
+	JK	K_BIT+7, bit_not
 	.macro	JKR n, name
 10:	.byte	\n, 1
 	.ascii	"\name"
@@ -3250,6 +3261,8 @@ jcall:
 2:
 	movq	24(%rbx), %rdi
 	call	jkit
+	cmpl	$K_BIT, %eax
+	jae	.Ljl_num
 	cmpl	$K_SLICE, %eax
 	jae	.Ljl_words
 	cmpl	$K_AT, %eax
@@ -3725,6 +3738,8 @@ jinl:
 	je	.Ljk_len
 	cmpl	$K_CODE, %eax
 	je	.Ljk_code
+	cmpl	$K_BIT, %eax
+	jae	.Ljk_bit
 	cmpl	$K_IS, %eax
 	jae	.Ljk_recs
 	cmpl	$K_SYM, %eax
@@ -3893,6 +3908,75 @@ jinl:
 	jne	6f
 	EM	0x48,0x89,0x08
 6:	jmp	.Ljk_yes
+.Ljk_bit:					/* of whole numbers, and nothing else: another thing goes by h_bit */
+	movl	$2, %r13d
+	cmpl	$K_BIT+7, %r12d
+	jne	1f
+	decl	%r13d
+1:	cmpl	%r13d, 40(%rbx)
+	jne	.Ljk_no
+2:	decl	%r13d
+	js	3f
+	movq	(%r14,%r13,8), %rdi
+	call	jt
+	cmpl	$1, %eax
+	jne	.Ljk_no
+	jmp	2b
+3:	cmpl	$K_BIT+7, %r12d
+	jne	4f
+	movq	(%r14), %rdi
+	call	ji
+	EM	0x48,0xf7,0xd0
+	jmp	.Ljk_yes
+4:	movl	$8, %edi
+	call	jnew
+	pushq	%rax
+	pushq	%rax
+	movq	(%r14), %rdi
+	call	ji
+	movq	(%rsp), %rsi
+	JM	0x89, 0, W
+	movq	8(%r14), %rdi
+	call	ji
+	EM	0x48,0x89,0xc1
+	popq	%rsi
+	popq	%rsi
+	JM	0x8b, 0, W
+	subl	$K_BIT, %r12d
+	cmpl	$6, %r12d
+	jne	5f
+	CALLS	nat_mod_c
+	jmp	.Ljk_yes
+5:	cmpl	$3, %r12d
+	jae	6f
+	movl	$0x09, %eax			/* or xor and rax,rcx */
+	cmpl	$1, %r12d
+	jb	51f
+	movl	$0x31, %eax
+	je	51f
+	movl	$0x21, %eax
+51:	pushq	%rax
+	EM	0x48
+	popq	%rax
+	call	je1
+	EM	0xc8
+	jmp	.Ljk_yes
+6:	EM	0x48,0x83,0xf9,63,0x0f,0x87
+	leaq	nat_shift_c(%rip), %rdi
+	call	jrel
+	EM	0x48,0xd3
+	movl	$0xe0, %eax			/* shl sar shr rax,cl */
+	cmpl	$4, %r12d
+	jb	61f
+	movl	$0xf8, %eax
+	je	61f
+	movl	$0xe8, %eax
+61:	call	je1
+	jmp	.Ljk_yes
+je1:	movq	jp(%rip), %r11			/* the byte al */
+	movb	%al, (%r11)
+	incq	jp(%rip)
+	ret
 .Ljk_len:
 	cmpl	$0, jpure(%rip)
 	jne	jno
@@ -9945,6 +10029,8 @@ nat_toint_c: call	nat_sync
 	jmp	nat_toint
 nat_div0_c: call nat_sync
 	jmp	nat_div0
+nat_shift_c: call nat_sync
+	jmp	nat_shift
 nat_getout_c: call nat_sync
 	jmp	get_out
 nat_null_c: call nat_sync
@@ -10045,6 +10131,98 @@ nat_div:
 	jo	nat_ovf
 	ret
 	DIE	nat_div0, "E514: division by zero"
+	DIE	nat_shift, "E517: bits move by 0 to 63 places, and no other number"
+/* what is left of rax / rcx, with the sign of rax > rax */
+nat_mod_c:
+	testq	%rcx, %rcx
+	jne	nat_mod
+	call	nat_sync
+	jmp	nat_div0
+nat_mod:
+	testq	%rcx, %rcx
+	je	nat_div0
+	cmpq	$-1, %rcx
+	je	1f				/* also of the smallest one, that has no opposite */
+	cqto
+	idivq	%rcx
+	movq	%rdx, %rax
+	ret
+1:	xorl	%eax, %eax
+	ret
+/* the same as functions, for who does not know the types before */
+	.irp	n, bit_or, bit_xor, bit_and, shl, shr, shr0, mod
+	.globl	h_\n, n_\n
+h_\n:	subq	$8, %rsp
+	movl	$2, %edi			/* each one by itself: how many it takes is read here (cc_takes) */
+	call	sp_need
+	addq	$8, %rsp
+	leaq	h_\n(%rip), %rcx
+	jmp	h_bit2
+	.endr
+	.globl	h_bit_not, n_bit_not
+h_bit_not:
+	subq	$8, %rsp
+	movl	$1, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	call	sp_argi
+	movq	%rax, %rdi
+	notq	%rdi
+	addq	$8, %rsp
+	jmp	sp_int
+h_bit2:	pushq	%rbp
+	pushq	%rcx
+	subq	$8, %rsp
+	xorl	%edi, %edi
+	call	sp_argi
+	movq	%rax, %rbp
+	movl	$1, %edi
+	call	sp_argi
+	movq	%rax, %rcx
+	movq	%rbp, %rax
+	movq	8(%rsp), %rdx
+	leaq	h_mod(%rip), %rsi
+	cmpq	%rsi, %rdx
+	jne	1f
+	call	nat_mod
+	jmp	9f
+1:	leaq	h_bit_or(%rip), %rsi
+	cmpq	%rsi, %rdx
+	jne	2f
+	orq	%rcx, %rax
+	jmp	9f
+2:	leaq	h_bit_xor(%rip), %rsi
+	cmpq	%rsi, %rdx
+	jne	3f
+	xorq	%rcx, %rax
+	jmp	9f
+3:	leaq	h_bit_and(%rip), %rsi
+	cmpq	%rsi, %rdx
+	jne	4f
+	andq	%rcx, %rax
+	jmp	9f
+4:	cmpq	$63, %rcx
+	ja	nat_shift
+	leaq	h_shl(%rip), %rsi
+	cmpq	%rsi, %rdx
+	jne	5f
+	shlq	%cl, %rax
+	jmp	9f
+5:	leaq	h_shr(%rip), %rsi
+	cmpq	%rsi, %rdx
+	jne	6f
+	sarq	%cl, %rax
+	jmp	9f
+6:	shrq	%cl, %rax
+9:	movq	%rax, %rdi
+	addq	$16, %rsp
+	popq	%rbp
+	jmp	sp_int
+	.section .rodata
+	.irp	n, bit_or, bit_xor, bit_and, shl, shr, shr0, mod, bit_not
+n_\n:	.string	"\n"
+	.endr
+	.text
 
 /* rdi a value > rax is it true, as `?` sees it */
 nat_truth:

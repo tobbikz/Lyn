@@ -13397,7 +13397,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"i"
-	.irp	n, abs, big_ninv, checkpoint_has, clock_merge, dedup_get, dedup_has, entropy_set
+	.irp	n, bit_not, abs, big_ninv, checkpoint_has, clock_merge, dedup_get, dedup_has, entropy_set
 	.string	"\n"
 	.endr
 	.irp	n, foreign, fractal_set, gc_sweep, h, idle_dream, lod_set, measure
@@ -13437,6 +13437,9 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.string	"\n"
 	.endr
 	.irp	n, ns_and, ol_new, oracle_add, px_copy, px_new, px_scale, px_sync, random_int
+	.string	"\n"
+	.endr
+	.irp	n, bit_or, bit_xor, bit_and, shl, shr, shr0, mod
 	.string	"\n"
 	.endr
 	.irp	n, range, sample_uniform, td_full, tool_stream_emit, tui_open
