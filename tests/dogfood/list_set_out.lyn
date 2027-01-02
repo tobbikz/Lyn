@@ -1,0 +1,63 @@
+// expect: 1: [[1, 5], [a, z]]
+// expect: 2: E515 E515 E515 E515 E515
+// expect: -1: E515 E515 E515 E515 E515
+// expect: 4294967296: E515 E515 E515 E515 E515
+// expect: lyn: E515: list_set: there is no element 9, the list has 2
+// expect: no optimizer: E515
+// expect: --check: E515
+// expect: --aot: E515
+// limit: 60
+// `xs[9] = 5` in a list of 2 did nothing and said nothing, and the program went on without the value. It is a mistake, as to read there. An index of more
+// than 32 bits was cut: 4294967296 changed the first one
+m/list_set_out
+i/proc
+i/sys
+
+f/given(xs:L[I],i:I)>L[I]{^list_set(xs,i,5)}
+/// what the program does that this test runs: kind, index
+f/one(kind:S,i:I)>U/io{
+  xs:=[1,2]
+  ys:=["a","b"]
+  ?kind=="numbers"{xs=list_set(xs,i,5)}
+  ?kind=="texts"{ys=list_set(ys,i,"z")}
+  ?kind=="another"{zs:=list_set(xs,i,5) print(zs)}
+  ?kind=="call"{xs=given(xs,i)}
+  ?kind=="twice"{
+    xs=list_set(xs,0,7)
+    xs=list_set(xs,i,8)
+  }
+  ?kind=="good"{
+    xs=list_set(xs,i,5)
+    ys=list_set(ys,i,"z")
+  }
+  print([xs,ys])
+}
+f/code(said:S)>S{
+  i:=str_find(said,": E")
+  ?i<0{^"none"}
+  ^str_slice(said,i+2,i+6)
+}
+f/run(line:L[S])>S/io{^get(proc.run(line,[],"",20000),1)}
+f/main()>U/io,fs{
+  ?len(args())>1{one(get(args(),0),json_parse(get(args(),1)))}:{all_()}
+}
+f/all_()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  here:=sys.join(sys.own_tmp(str_concat("list_set",str_int(sys.pid()))),"p.lyn")
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=sys.cwd()}
+  self:=sys.join(root,"tests/dogfood/list_set_out.lyn")
+  print(str_concat("1: ",str_trim(run([me,self,"good","1"]))))
+  %i~["2","-1","4294967296"]{
+    got:=list_map(["numbers","texts","another","call","twice"],|k|code(run([me,self,k,i])))
+    print(str_join([i,": ",str_join(got," ")],""))
+  }
+  said:=run([me,self,"numbers","9"])
+  print(str_slice(said,0,str_find(said," (in")))
+  print(str_concat("no optimizer: ",code(get(proc.run([me,self,"numbers","2"],[str_concat("LYN_ROOT=",root),"LYN_OPT=0"],"",20000),1))))
+  _a:=write_file(here,"m/p\nf/main()>U/io{print(list_set([1,2],2,5))}\n")
+  print(str_concat("--check: ",code(run([me,"--check",here]))))
+  out:=str_slice(here,0,len(here)-4)
+  _b:=run([me,"--aot",self,"-o",out])
+  print(str_concat("--aot: ",code(run([out,"texts","2"]))))
+}

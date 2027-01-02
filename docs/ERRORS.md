@@ -52,7 +52,7 @@ Each `Exxx` that a program can print. `lyn explain CODE` prints the cause, a bad
 | `E509` | entropy exhausted |
 | `E513` | an integer overflow, or `to_int` of an `F` that is NaN or outside the `I` range |
 | `E514` | division by zero. When the divisor is written and is 0, `--check` says it too |
-| `E515` | `get` outside of a list, `map_at` (`m["a"]` in the easy form) of a key that the map does not have, or `tensor_get` outside of a `Ten`. When the list and the index are both written, `--check` says it too, and names the index and the length |
+| `E515` | `get` or `list_set` (`xs[9]` and `xs[9] = 5` in the easy form) outside of a list, `map_at` (`m["a"]` in the easy form) of a key that the map does not have, or `tensor_get` outside of a `Ten`. When the list and the index are both written, `--check` says it too, and names the index and the length |
 | `E516` | Lyn loads no libraries of others |
 | `E517` | a value of the right type that cannot be |
 | `E518` | a function with more than 2000 variables, or no room for its code |
