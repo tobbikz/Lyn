@@ -740,14 +740,16 @@ jkit0:
 	.set	K_CHR, 19
 	.set	K_MAT, 20
 	.set	K_MDEL, 21
-	.set	K_IS, 22				/* and those of recs.S, that no program can name */
-	.set	K_OK, 23
-	.set	K_FI, 24
-	.set	K_FB, 25
-	.set	K_FF, 26
-	.set	K_COL, 27
-	.set	K_ROW, 28
-	.set	K_ROWS, 29
+	.set	K_VGET, 22				/* values.S */
+	.set	K_VPUT, 23
+	.set	K_IS, 24				/* and those of recs.S, that no program can name */
+	.set	K_OK, 25
+	.set	K_FI, 26
+	.set	K_FB, 27
+	.set	K_FF, 28
+	.set	K_COL, 29
+	.set	K_ROW, 30
+	.set	K_ROWS, 31
 	.set	K_BIT, 0x80				/* bits and what is left of a division: from here on, by which one: 0 or 1 xor 2 and 3 shl 4 shr 5 shr0 6 mod 7 not */
 jk_names:
 	JK	K_BE, mem_be
@@ -767,6 +769,8 @@ jk_names:
 	JK	K_MGET, map_get
 	JK	K_MAT, map_at
 	JK	K_MDEL, map_del
+	JK	K_VGET, v//get
+	JK	K_VPUT, v//put
 	JK	K_STRICT, str_contains
 	JK	K_SINT, str_int
 	JK	K_CHR, str_chr
@@ -3443,6 +3447,8 @@ jcall:
 	je	.Ljl_num
 	cmpl	$K_IS, %eax
 	jae	.Ljl_recs
+	cmpl	$K_VGET, %eax
+	jae	.Ljl_kept
 	movl	40(%rbx), %ecx
 	movq	32(%rbx), %r14
 	leaq	nat_strint(%rip), %rdx
@@ -3517,6 +3523,51 @@ jcall:
 	JM	0x8d, 7, W
 	movq	%r13, %rdi
 	call	jcallq
+	jmp	.Ljl_out
+.Ljl_kept:					/* what a module remembers: its first value is only worked out when nothing is there yet */
+	movq	32(%rbx), %r14
+	movq	(%r14), %rcx
+	movslq	8(%rcx), %r14			/* which one */
+	cmpl	$K_VPUT, %eax
+	je	1f
+	movq	%r12, %rsi
+	JM	0x8d, 7, W
+	EM	0xbe
+	movl	%r14d, %eax
+	call	je4
+	CALLS	nat_vget
+	EM	0x85,0xc0
+	call	jnewl
+	movl	%eax, %r13d
+	movl	%eax, %esi
+	movl	$5, %eax
+	call	jjump
+	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	movq	%r12, %rsi
+	call	jval
+	movq	%r12, %rsi
+	JM	0x8d, 6, W
+	movq	%r12, %rsi
+	JM	0x8d, 7, W
+	EM	0xba
+	movl	%r14d, %eax
+	call	je4
+	CALLS	nat_vset
+	movl	%r13d, %edi
+	call	jhere
+	jmp	.Ljl_out
+1:	movq	32(%rbx), %rax
+	movq	8(%rax), %rdi
+	call	jplace
+	movq	%rax, %rsi
+	JM	0x8d, 6, W
+	movq	%r12, %rsi
+	JM	0x8d, 7, W
+	EM	0xba
+	movl	%r14d, %eax
+	call	je4
+	CALLS	nat_vput
 	jmp	.Ljl_out
 5:	cmpl	$3, %ecx			/* str_slice(s, a, b) */
 	jne	.Ljl_strict

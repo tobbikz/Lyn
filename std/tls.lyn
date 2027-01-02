@@ -1,6 +1,5 @@
 m/tls
 i/net
-i/num
 i/hash
 i/big
 i/x509
@@ -245,15 +244,17 @@ f/write(fd:I,w:I,kind:I,d:I,n:I)>B/io{
 /// 0 digest of the rest  32 of whom  64 until when (seconds)  72 since when (ms)  80 what is added to its age  88 cipher  96 the secret (48)
 /// 144 bytes of the ticket  152 it. Two may write in one place at once: then its digest is not right, and it is nobody's.
 
-f/room()>I/io{
-  /// where it is, and of which process: one that comes from us has its own
-  me:=str_concat(str_int(ci("getpid",[])),":")
-  was:=env_get("LYN_TLS_ROOM")
-  ?str_slice(was,0,str_len(me))==me{#num.int(str_slice(was,str_len(me),str_len(was))){Some(n)>{^n} None>{was=""}}}
+/// where it is, and of which process: one that comes from us has its own
+v/room_at:I=0
+v/room_of:I=0
+f/room()>I/io,state{
+  me:=ci("getpid",[])
+  ?room_of==me{^room_at}
   at:=c("mmap",[0,262144,3,33,0-1,0])
   ?at<4096{^0}
   r:=c("madvise",[at,262144,16])
-  r=c("setenv",["LYN_TLS_ROOM",str_concat(me,str_int(at)),1])
+  room_at=at
+  room_of=me
   ^at
 }
 /// of whom a ticket is: the same server, asked the same way

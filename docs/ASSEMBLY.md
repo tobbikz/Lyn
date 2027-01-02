@@ -54,6 +54,7 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 |---|---:|---|---|---|---|
 | `src/front/x86_64/fmt.S` | 687 | processor | Lyn | #1204 | The formatter. It works on text and stands alone |
 | `src/front/x86_64/fe.S` | 12170 | processor | Lyn | #1205 | Reading, parsing and checking. Logic of the compiler |
+| `src/front/x86_64/values.S` | 647 | processor | Lyn | #1204 | What a module remembers: `v/name:I=0`, and the place where it is kept while the program runs |
 | `src/front/x86_64/fe_surface.S` | 12059 | processor | Lyn | #1205 | Records, enums, closures, types and effects. Logic of the compiler |
 | `src/front/x86_64/marks.S` | 6461 | processor | Lyn | #1205 | The marks. All of it runs before the program |
 | `src/front/x86_64/defer.S` | 955 | processor | Lyn | #1205 | `defer`: what it has, in each place where its block ends. It was made after the count of `b795c08` (#718) |

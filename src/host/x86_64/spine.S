@@ -7209,6 +7209,8 @@ sp_tab:
 	.quad	n_sql_ask, h_sql_ask
 	.quad	n_pg_ask, h_pg_ask
 	.quad	n_map_or, h_map_or
+	.quad	mv_get, h_v_get
+	.quad	mv_put, h_v_put
 	.quad	n_map_at, h_map_at
 	.quad	n_map_del, h_map_del
 	.quad	n_keys, h_keys

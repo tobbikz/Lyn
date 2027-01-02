@@ -70,7 +70,8 @@ f/main()>U/io,fs{
     u:=lookup(used,fname)
     q:=lookup(fit,fname)
     %e~have{
-      ?source.has(u,e)==false{
+      /// /state is no call: --check says when it is missing, and nobody when it is too much
+      ?e!="state" and source.has(u,e)==false{
         left=left+1
         ?source.has(q,e){
           _r=sys.line(str_join([fname," /",e,": not used in these tests; ",asking(sites,fname,e,trace,fit)],""))
@@ -392,7 +393,7 @@ f/shrunk(fns:L[S],sites:L[S])>L[S]{
         }
       }
       keep:=[]
-      %e~source.fn_effects(f){?source.has(need,e){keep=push(keep,e)}}
+      %e~source.fn_effects(f){?e=="state" or source.has(need,e){keep=push(keep,e)}}
       now:=str_join([fname,"\t",str_join(keep,",")],"")
       ?now!=get(out,i){
         out=list_set(out,i,now)

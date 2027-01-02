@@ -161,7 +161,7 @@ f/pubs(text:S)>L[S]{
     t:=str_trim(raw)
     head:=0
     ?str_find(t,".f/")==0 or str_find(t,".r/")==0 or str_find(t,".e/")==0{head=3}
-    ?str_find(t,"f/")==0 or str_find(t,"r/")==0 or str_find(t,"e/")==0{head=2}
+    ?str_find(t,"f/")==0 or str_find(t,"r/")==0 or str_find(t,"e/")==0 or str_find(t,"v/")==0{head=2}
     ?head>0{
       rest:=str_slice(t,head,str_len(t))
       i:=0

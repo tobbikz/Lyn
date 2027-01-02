@@ -147,7 +147,9 @@
 	.set	F_RET, 72				/* the variable `ret` of it */
 	.set	F_LOOKS, 76				/* 1 it looks at something  2 that is being asked */
 	.set	F_LESS, 80				/* a condition p<N on one of its parameters, N from 0 to 9: 1 + which one, and N at 84. Who calls it with a number that is written says if it is so */
-	.set	F_SIZE, 88
+	.set	F_VAL, 88				/* the first value of what a module remembers (values.S): what is in it, and 1 somebody had it */
+	.set	F_HAD, 92
+	.set	F_SIZE, 96
 
 	/* a closure: 0 expression 8 block 16 parameters 20 its function 24 rows of mk_c 28 the row of all 32 its variables */
 	/* a row of mk_c, 32 bytes: 0 function, or FNV and closure  4 its arguments  8 of whom  12 what it gives  16 when: mk_when, DONE it
@@ -5900,8 +5902,31 @@ mk_e:
 	.balign	4
 .Lml_t:	.long	.Lml_a-.Lml_t, .Lml_b-.Lml_t, .Lml_c-.Lml_t, .Lml_d-.Lml_t, .Lml_e-.Lml_t, .Lml_f-.Lml_t, .Lml_g-.Lml_t, .Lml_h-.Lml_t, .Lml_i-.Lml_t
 	.long	.Lml_j-.Lml_t, .Lml_k-.Lml_t, .Lml_l-.Lml_t, .Lml_m-.Lml_t, .Lml_n-.Lml_t, .Lml_o-.Lml_t, .Lml_p-.Lml_t, .Lml_q-.Lml_t, .Lml_r-.Lml_t
-	.long	.Lml_s-.Lml_t, .Lml_t0-.Lml_t, .Lml_u-.Lml_t, .Lml_v-.Lml_t, .Lml_w-.Lml_t, .Lml_x-.Lml_t, .Lml_y-.Lml_t, .Lml_z-.Lml_t, .Lml_g1-.Lml_t, .Lml_g2-.Lml_t
+	.long	.Lml_s-.Lml_t, .Lml_t0-.Lml_t, .Lml_u-.Lml_t, .Lml_v-.Lml_t, .Lml_w-.Lml_t, .Lml_x-.Lml_t, .Lml_y-.Lml_t, .Lml_z-.Lml_t, .Lml_g1-.Lml_t, .Lml_g2-.Lml_t, .Lml_v1-.Lml_t, .Lml_v2-.Lml_t
 	.text
+.Lml_v1: movq	32(%rbx), %rcx			/* what a module remembers: all that it ever got */
+	call	1f
+	movl	$1, F_HAD(%rax)
+	movl	$0, mk_low(%rip)		/* who reads it is looked at again when that gets more */
+	movl	F_VAL(%rax), %edi
+	movl	4(%r13), %esi
+	call	mk_j
+	jmp	.Lme_out
+.Lml_v2: movq	40(%rbx), %rcx			/* and it gets one more */
+	call	1f
+	movq	%rax, %r12
+	movl	F_VAL(%rax), %edi
+	movl	4(%r13), %esi
+	call	mk_j
+	cmpl	F_VAL(%r12), %eax
+	je	2f
+	movl	%eax, F_VAL(%r12)
+	movl	F_HAD(%r12), %eax
+	orl	%eax, mk_dirty(%rip)
+2:	movl	$CLEAN, %eax
+	jmp	.Lme_out
+1:	movl	8(%rcx), %edi			/* the function of its first value */
+	jmp	mk_fn
 .Lml_b:	movl	$1, %esi			/* it may be called by the language */
 	jmp	.Lml_s1
 .Lml_s:	xorl	%esi, %esi
@@ -7360,6 +7385,8 @@ mk_names:
 	MK	o-, map_or
 	MK	{-, map_get
 	MK	k-, keys
+	MK	}-, v//get
+	MK	~-, v//put
 	MK	h-, ffi_sym
 	MK	i-, ffi_call, ffi_int, ffi_callf
 	MK	t-, ffi_str

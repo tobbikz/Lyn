@@ -43,7 +43,7 @@ f/main()>U/io,fs{
     "f main()>U{}","2, column 1: a `/` has to be right after this `f`: f/name(a:I)>S{..}, a function",
     "f/main()U{}","2, column 9: `{` has to be here, and there is `U` (what a function gives goes after a `>`: f/name(a:I)>S{..})",
     "r/P{x:}","2, column 7: a type has to be here (I, F, B, S, U, L[..], M[..,..], a record), and there is `}`",
-    "x:=1","2, column 1: there is `x`, and outside of a function a file only has m/name, i/name, r/Name{..}, e/Name{..}, f/name(..) and .f/name(..)",
+    "x:=1","2, column 1: there is `x`, and outside of a function a file only has m/name, i/name, r/Name{..}, e/Name{..}, v/name:I=0, f/name(..) and .f/name(..)",
     "f/main()>U{}}","2, column 13: there is `}`, and there is no `{` open before it",
     "f/a()>I{\n  ?1==1{^2\n}\nf/b()>I{^1}","5, column 8: a value has to be here, and there is `{` (this looks like a function: a `}` is missing before it)"]
   %i~range(0,len(out)/2){bad=bad+try(me,file,str_join(["m/a\n",get(out,i*2),"\n"],""),get(out,i*2+1))}

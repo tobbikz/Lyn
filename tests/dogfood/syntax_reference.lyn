@@ -1,4 +1,4 @@
-// expect: programs of docs/SYNTAX.md: 31
+// expect: programs of docs/SYNTAX.md: 32
 // expect: bad: 0
 // limit: 60
 // #808: the README syntax table and docs/SYNTAX.md carry every form, including r/, e/, Some/None, Ok/Err, closures |x|, i/ and ret; every ```lyn example in the reference is a program whose output matches the ```text after it.

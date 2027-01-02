@@ -5796,7 +5796,7 @@ sd_kinds:	/* by the kind of the piece: 0 nothing, 64 a value, 32 , : := =, 33 ) 
 	.comm	sd_begin, 4*DEEP+8, 16
 
 /* a function says that it has the effect rdi, that is not io, fs, net, xc nor tui, in the line esi: one that is only said, or it ends the
- * program (E322). > eax 1 it is ffi */
+ * program (E322). > eax 1 it is ffi, 2 state */
 	.globl	surf_effect
 	.type	surf_effect, @function
 surf_effect:
@@ -5814,6 +5814,9 @@ surf_effect:
 	xorl	%eax, %eax
 	cmpl	$'f'|'f'<<8|'i'<<16, (%r12)
 	sete	%al
+	cmpl	$'s'|'t'<<8|'a'<<16|'t'<<24, (%r12)	/* /state: 2 */
+	jne	9f
+	movl	$2, %eax
 	jmp	9f
 5:	leaq	rk_effs(%rip), %rbx		/* one with one letter that is another one */
 	xorl	%r13d, %r13d
@@ -5853,7 +5856,7 @@ rk_ffi:
 	jne	9f
 	testq	%rsi, %rsi
 	je	9f
-	cmpb	$0, 45(%rsi)
+	testb	$1, 45(%rsi)
 	jne	9f
 	pushq	%rbx
 	movq	%rdi, %rbx
@@ -11101,6 +11104,8 @@ rk_e:
 	je	48f
 	cmpl	$'D', %r13d
 	je	49f
+	cmpl	$'V', %r13d
+	je	40f
 	cmpl	$'q', %r13d
 	je	46f
 	cmpl	$'o', %r13d
@@ -11166,6 +11171,8 @@ rk_e:
 	je	.Lrk_out
 	xorl	%eax, %eax
 	call	al_die
+	jmp	.Lrk_out
+40:	movl	4(%rsp), %ebp			/* v//get(n,first): what first is (values.S) */
 	jmp	.Lrk_out
 48:	movl	%ebp, %edi			/* map_at(m,k): what the map has */
 	call	rk_at_kind
@@ -13818,11 +13825,14 @@ rk_nres: .string "Result"
 rk_toobig: .string "line %d: E323: a number of %d digits is over 9223372036854775807, the last I"
 rk_toodeep: .string "line %d: E324: there is too much inside of something else: the limit is 20000 ( or [, or some 1250 {"
 rk_noeff: .string "line %d: E322: there is no effect `%s`: is it `%s`?"
-rk_noeffs: .string "line %d: E322: there is no effect `%s`: there are io, fs, net, ffi, xc and tui, and bio, medic, climate, robotics, finance and law"
+rk_noeffs: .string "line %d: E322: there is no effect `%s`: there are io, fs, net, ffi, xc, tui and state, and bio, medic, climate, robotics, finance and law"
 rk_noeff1: .string "E311: %s needs / %s"
 rk_noffi: .string "E311: %s needs / ffi"
 rk_ffis: .string "ffi_call", "ffi_callf", "ffi_int", ""
-rk_effs: .string "io", "fs", "net", "ffi", "xc", "tui", "bio", "medic", "climate", "robotics", "finance", "law", ""
+	.globl	rk_state
+rk_effs: .string "io", "fs", "net", "ffi", "xc", "tui"
+rk_state: .string "state"
+	.string	"bio", "medic", "climate", "robotics", "finance", "law", ""
 rk_nonum: .string "E320: `%c` is for numbers, and here it gets %s%s"
 rk_join: .string ": two texts are joined with str_concat"
 rk_nocond: .string "E321: a condition is a B, and here it is %s: say what is asked, as in %s"
@@ -13898,7 +13908,7 @@ rk_known:					/* 2 to 5 its kind, S and I a list of them, l the same list, c and
 	.irp	n, Odict_get, Ograft_get, Oschema_get, Olatent_get, Ostream_take, Oshape_of, Olocality_get, Oscar_why, Ofuture_claim, Otool_stream_poll, Odedup_get, Omerge_minds_get, Oparadox_collapse
 	.string	"\n"
 	.endr
-	.irp	n, omap_get, Amap_at, Dmap_del, qor_else, Sstr_split, Sargs, Slist_dir, Skeys, Stxt_list, Irange, eget, eget_or, cpush, dlist_set, llist_rev, llist_slice, llist_sort, llist_filter, nmap_new, pmap_set
+	.irp	n, Vv//get, 1v//put, omap_get, Amap_at, Dmap_del, qor_else, Sstr_split, Sargs, Slist_dir, Skeys, Stxt_list, Irange, eget, eget_or, cpush, dlist_set, llist_rev, llist_slice, llist_sort, llist_filter, nmap_new, pmap_set
 	.string	"\n"
 	.endr
 	.irp	n, 2abs, 2adrenaline_set, 2attention_fast, 2big_add, 2big_less, 2big_mont, 2big_ninv, 2big_prog, 2big_sub, 2big_swap, 2calcify_count, 2calcify_hit, 2clamp, 2clock_merge
