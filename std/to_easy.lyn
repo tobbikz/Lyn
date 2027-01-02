@@ -364,17 +364,44 @@ f/name(s:S)>S{
   ^s
 }
 f/easy_text(s:S)>S{^str_replace(s,"{","\\{")}
-f/level(n:N)>I{
-  ?n.k=="bin"{^holds(n.s)}
-  ?n.k=="not"{^3}
-  ?n.k=="neg"{^7}
-  ?n.k=="fun" or n.k=="try"{^0}
-  ^9
+/// the sign of a function of bits, "" it has none
+f/sign(s:S)>S{
+  i:=0
+  %x~["bit_and","bit_or","bit_xor","shl","shr","shr0","mod"]{
+    ?s==x{^get(["&","|","^","<<",">>",">>>","%"],i)}
+    i=i+1
+  }
+  ^""
 }
-f/side(p:P,n:N,least:I)>S/io,ffi{
+/// how much each sign holds in the easy form: bits more than a comparison, and less than a sum
+f/binds(s:S)>I{
+  ?s=="|"{^41}
+  ?s=="^"{^42}
+  ?s=="&"{^43}
+  ?s=="<<" or s==">>" or s==">>>"{^44}
+  ?s=="%"{^60}
+  ^holds(s)*10
+}
+/// a call that is written with a sign, as the operation that it is
+f/signed(p:P,n:N)>N/io,ffi{
+  s:=callee(n)
+  ?s=="" or map_or(p.mine,s,0)!=0{^n}
+  ?s=="bit_not" and len(n.a)==2{^node("inv","",[get(n.a,1)],n.l)}
+  ?sign(s)!="" and len(n.a)==3{^node("bin",sign(s),[get(n.a,1),get(n.a,2)],n.l)}
+  ^n
+}
+f/level(n:N)>I{
+  ?n.k=="bin"{^binds(n.s)}
+  ?n.k=="not"{^30}
+  ?n.k=="neg" or n.k=="inv"{^70}
+  ?n.k=="fun" or n.k=="try"{^0}
+  ^90
+}
+f/side(p:P,n0:N,least:I)>S/io,ffi{
+  n:=signed(p,n0)
   s:=ex(p,n)
   h:=level(n)
-  ?n.k=="call" and joins(p,n)>0{h=joins(p,n)}
+  ?n.k=="call" and joins(p,n)>0{h=joins(p,n)*10}
   ?h<least{^str_join(["(",s,")"],"")}
   ^s
 }
@@ -464,7 +491,8 @@ f/args_of(p:P,xs:L[N],from:I)>S/io,ffi{
   }
   ^str_join(out,", ")
 }
-f/ex(p:P,n:N)>S/io,ffi{
+f/ex(p:P,n0:N)>S/io,ffi{
+  n:=signed(p,n0)
   ?n.k=="num" or n.k=="type"{^n.s}
   ?n.k=="text"{^easy_text(n.s)}
   ?n.k=="name"{
@@ -472,23 +500,24 @@ f/ex(p:P,n:N)>S/io,ffi{
     ?n.s=="true" or n.s=="false"{^n.s}
     ^name(n.s)
   }
-  ?n.k=="neg"{^str_concat("-",side(p,get(n.a,0),7))}
-  ?n.k=="not"{^str_concat("!",side(p,get(n.a,0),7))}
-  ?n.k=="try"{^str_concat("try ",side(p,get(n.a,0),9))}
-  ?n.k=="field"{^str_join([side(p,get(n.a,0),9),".",name(n.s)],"")}
+  ?n.k=="inv"{^str_concat("~",side(p,get(n.a,0),70))}
+  ?n.k=="neg"{^str_concat("-",side(p,get(n.a,0),70))}
+  ?n.k=="not"{^str_concat("!",side(p,get(n.a,0),70))}
+  ?n.k=="try"{^str_concat("try ",side(p,get(n.a,0),90))}
+  ?n.k=="field"{^str_join([side(p,get(n.a,0),90),".",name(n.s)],"")}
   ?n.k=="list"{^str_join(["[",args_of(p,n.a,0),"]"],"")}
   ?n.k=="bin"{
-    h:=holds(n.s)
+    h:=binds(n.s)
     o:=n.s
     ?o=="and"{o="&&"}
     ?o=="or"{o="||"}
     a:=get(n.a,0)
     b:=get(n.a,1)
     x:=""
-    ?h==4{x=side(p,a,5)}:{x=side(p,a,h)}
+    ?h==40{x=side(p,a,41)}:{x=side(p,a,h)}
     y:=side(p,b,h+1)
     /// if u != none { } opens u: here it does not
-    ?h==4 and (n.s=="==" or n.s=="!=") and y=="none" and a.k=="name"{^str_join(["none ",o," ",x],"")}
+    ?h==40 and (n.s=="==" or n.s=="!=") and y=="none" and a.k=="name"{^str_join(["none ",o," ",x],"")}
     ^str_join([x," ",o," ",y],"")
   }
   ?n.k=="rec"{
@@ -514,7 +543,7 @@ f/ex(p:P,n:N)>S/io,ffi{
   }
   ?n.k=="call"{
     how:=joins(p,n)
-    ?how==5{^str_join([side(p,get(n.a,1),5)," + ",side(p,get(n.a,2),6)],"")}
+    ?how==5{^str_join([side(p,get(n.a,1),50)," + ",side(p,get(n.a,2),60)],"")}
     ?how==9{
       out:=["\""]
       xs:=get(n.a,1)
@@ -525,14 +554,14 @@ f/ex(p:P,n:N)>S/io,ffi{
     }
     s:=callee(n)
     a:=args_of(p,n.a,1)
-    ?s=="get" and len(n.a)==3{^str_join([side(p,get(n.a,1),9),"[",ex(p,get(n.a,2)),"]"],"")}
+    ?s=="get" and len(n.a)==3{^str_join([side(p,get(n.a,1),90),"[",ex(p,get(n.a,2)),"]"],"")}
     ?s=="range"{^str_join(["range(",a,")"],"")}
     %x~["upper","lower","split","trim","join","replace","contains"]{
       ?s==str_concat("str_",x) and map_or(p.mine,x,0)==0{s=x}
     }
     ?s=="str_len" and map_or(p.mine,"len",0)==0{s="len"}
     ?s!=""{^str_join([name(s),"(",a,")"],"")}
-    ^str_join([side(p,get(n.a,0),9),"(",a,")"],"")
+    ^str_join([side(p,get(n.a,0),90),"(",a,")"],"")
   }
   ^""
 }
@@ -583,7 +612,7 @@ f/stat_of(p:P,n:N)>L[L[S]]/io,ffi{
   ?n.k=="for"{
     x:=get(n.a,0)
     from:=ex(p,x)
-    ?callee(x)=="range" and len(x.a)==3{from=str_join([side(p,get(x.a,1),5),"..",side(p,get(x.a,2),5)],"")}
+    ?callee(x)=="range" and len(x.a)==3{from=str_join([side(p,get(x.a,1),50),"..",side(p,get(x.a,2),50)],"")}
     ^with_block(p,l,str_join(["for ",name(n.s)," in ",from],""),get(n.a,1))
   }
   ?n.k=="if"{
@@ -670,12 +699,12 @@ f/with_else(p:P,out:L[L[S]],b:N)>L[L[S]]/io,ffi{
 f/is_name(n:N,s:S)>B{^n.k=="name" and n.s==s}
 f/set_of(p:P,n:N)>S/io,ffi{
   how:=get(n.a,0)
-  x:=get(n.a,1)
+  x:=signed(p,get(n.a,1))
   v:=name(n.s)
   ?how.s==":="{
     ^str_join([v," = ",ex(p,x)],"")
   }
-  ?x.k=="bin" and holds(x.s)>4{
+  ?x.k=="bin" and binds(x.s)>40{
     a:=get(x.a,0)
     ?is_name(a,n.s)==true{^str_join([v," ",x.s,"= ",ex(p,get(x.a,1))],"")}
   }

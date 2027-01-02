@@ -1574,6 +1574,14 @@ tx_tab:
 	TX	mem_put_be, 1, 40
 	TX	mem_put_le, 1, 40
 	TX	str_packed, 1, 0
+	TX	bit_or, 1, 0
+	TX	bit_xor, 1, 0
+	TX	bit_and, 1, 0
+	TX	shl, 1, 0
+	TX	shr, 1, 0
+	TX	shr0, 1, 0
+	TX	mod, 1, 0
+	TX	bit_not, 1, 0
 	TX	str_chr, 2, 0
 	TX	ffi_lib, 1, 40
 	TX	ffi_sym, 1, 40

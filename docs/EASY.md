@@ -128,7 +128,7 @@ e/Shape{Dot Circle(I)}
 f/area(s:Shape)>I@post{ret>=0}{
   #s{Dot>{^0} Circle(r)>{^3*r*r}}
 }
-f/half(n:I)>Result[I,S]{?n-n/2*2!=0{^Err("odd")} ^Ok(n/2)}
+f/half(n:I)>Result[I,S]{?mod(n,2)!=0{^Err("odd")} ^Ok(n/2)}
 f/quarter(n:I)>Result[I,S]{h:=half(n)? ^half(h)}
 f/main()>U/io{
   total:=0
@@ -177,6 +177,8 @@ HOME
 | `\|x\|x*2`, `\|x\|{...}` | `(x) => x * 2`, `(x) => { ... }` or a `fn` inside a function |
 | `@pre{a}@post{b}@fuel{9}` | `requires a ensures b fuel 9` before the `{` |
 | `and`, `or`, `not` | `&&`, `\|\|`, `!`, and the words too |
+| `bit_and(a,b)` `bit_or(a,b)` `bit_xor(a,b)` `bit_not(a)` | `a & b` `a \| b` `a ^ b` `~a`: they hold more than a comparison and less than a sum, so `a & 1 == 1` is `(a & 1) == 1` |
+| `shl(a,n)` `shr(a,n)` `shr0(a,n)` `mod(a,b)` | `a << n` `a >> n` `a >>> n` `a % b`, and `a <<= n`, `a &= b` as `a += b` |
 | `defer close(fd)` `defer{..}` | `defer close(fd)` `defer { .. }` |
 | `json_read(s,L[I])` | `json_read(s, list<int>)` |
 | `// note`, `/// doc` | the same |

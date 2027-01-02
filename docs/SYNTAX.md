@@ -247,6 +247,44 @@ f/main()>U/io{
 true
 ```
 
+## Bits, and what is left of a division
+
+These are functions of `I`, and each one is one instruction or a few. In the [easy form](EASY.md) they are written with the signs of C++.
+
+| Function | Easy form | |
+|---|---|---|
+| `bit_and(a,b)` `bit_or(a,b)` `bit_xor(a,b)` | `a & b` `a \| b` `a ^ b` | |
+| `bit_not(a)` | `~a` | |
+| `shl(a,n)` | `a << n` | What goes out at the left is lost, and that is no error. |
+| `shr(a,n)` | `a >> n` | The sign stays. |
+| `shr0(a,n)` | `a >>> n` | 0 comes in. |
+| `mod(a,b)` | `a % b` | It has the sign of `a`. |
+
+`n` goes from 0 to 63: another number is `E517`. `mod` by 0 is `E514`.
+
+```lyn
+m/bits
+f/main()>U/io{
+  c:=bit_or(shl(255,16),128)
+  print(c)
+  print(bit_and(shr(c,16),255))
+  print(bit_xor(12,10))
+  print(bit_not(0))
+  print(shr(0-16,2))
+  print(shr0(0-16,60))
+  print(mod(0-7,2))
+}
+```
+```text
+16711808
+255
+6
+-1
+-4
+15
+-1
+```
+
 ## `and` and `or` stop early
 
 ```lyn

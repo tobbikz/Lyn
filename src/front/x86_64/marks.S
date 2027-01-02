@@ -7342,6 +7342,7 @@ mk_names:
 	MK	cg, ffi_lib
 	MK	j-, str_concat, str_join, print, join3
 	MK	u-, str_trim, str_upper, str_lower, json_stringify, to_float, to_int, str_chr, F_of, str_format, abs, clamp, fma, pow, sqrt
+	MK	u-, bit_or, bit_xor, bit_and, bit_not, shl, shr, shr0, mod
 	MK	u-, sin, cos, tan, asin, acos, atan, atan2, exp, ln, floor, ceil, epi_unwrap, epi_tag, verify_gate, verified, list_sum, provenance, label, label_unwrap, label_of
 	MK	u-, provenance_wire, provenance_hash, provenance_extend, provenance_parse, intent_k, scar_share, wrapping_add, wrapping_sub, wrapping_mul, canon_eq, wire_out
 	MK	v-, str_slice, txt_slice
