@@ -1,10 +1,11 @@
 m/easy_cmd
 i/to_easy
+i/easy_layout
 i/from_easy
 i/source
 i/sys
-/// easy FILE   prints FILE, written in the compact form, in the easy form (docs/EASY.md). A file that is easy already is printed as it is. What is printed was
-/// read again: a function whose effects would be others says those that it had, with uses
+/// easy FILE   prints FILE, written in the compact form, in the easy form (docs/EASY.md). A file that is easy already is laid out, as lyn --fmt does.
+/// What is printed was read again: a function whose effects would be others says those that it had, with uses; and a layout is of the same program
 f/heads(text:S)>M[S,S]{
   out:=map_new()
   /// > S / io is >S/io
@@ -21,7 +22,11 @@ f/main()>U/io,fs,ffi{
   ?from_easy.is_file(file)==false{_x:=sys.fail(str_concat("easy: there is no file ",file))}
   text:=read_file(file)
   ?from_easy.is(text)==true{
-    _x:=sys.put(text)
+    out:=easy_layout.layout(text)
+    ?out=="" or from_easy.compact(easy_layout.bare(text),file,false)!=from_easy.compact(easy_layout.bare(out),file,false){
+      _x:=sys.fail(str_join(["easy: ",file," would not be the same program: nothing was written. It is a fault of ours"],""))
+    }
+    _x:=sys.put(out)
     exit(0)
   }
   out:=to_easy.easy(text,file,[])
@@ -30,5 +35,7 @@ f/main()>U/io,fs,ffi{
   uses:=[]
   %s~keys(was){?s!="main" and map_or(was,s,"")!=map_or(now,s,""){uses=push(uses,s)}}
   ?len(uses)>0{out=to_easy.easy(text,file,uses)}
-  _x:=sys.put(out)
+  laid:=easy_layout.layout(out)
+  ?laid==""{laid=out}
+  _x:=sys.put(laid)
 }

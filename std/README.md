@@ -10,6 +10,7 @@ Short programs for several of these kits are in [`../examples/`](../examples/): 
 | `edit` | The text being edited: caret, selection, undo, words, mouse, and painting |
 | `from_easy` | The easy form of [EASY.md](../docs/EASY.md) to the compact one: `compact(text,file,lines)`; `is(text)` says whether a text is in it |
 | `to_easy` | The compact form to the easy one: `easy(text,file,uses)` |
+| `easy_layout` | The layout of a file in the easy form, for `lyn --fmt` and `lyn easy`: `layout(text)`; `bare(text)` is the same without comments |
 | `fs` | `ensure_dir` and path helpers (#526) |
 | `num` | A text that is a number: `sys.int` and `sys.float` read it here |
 | `pattern` | Whether a text has a pattern, and where |

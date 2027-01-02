@@ -1,0 +1,550 @@
+m/easy_layout
+/// How a file in the easy form is laid out (docs/EASY.md, "Layout"): lyn --fmt and lyn easy write it with this. Only the space between its pieces changes, and a `;`
+/// between two statements becomes the end of a line. Comments and texts stay as they are.
+
+/// a piece. k: n a name, d a number, t a text, o a sign, c a comment, e the end. l and e: the lines where it begins and ends. g: nothing is between it and the one before
+r/T{k:S s:S l:I e:I g:B}
+v/toks:L[T]=[]
+v/pos:I=0
+/// what is written: whole lines, the one that is being written, and how deep it is
+v/lines:L[S]=[]
+v/cur:S=""
+v/level:I=0
+v/wide:I=100
+
+f/letter(c:S)>B{
+  k:=str_packed(c,0)/8
+  ^k>=128 or c=="_" or (k>=48 and k<=57) or (k>=65 and k<=90) or (k>=97 and k<=122)
+}
+f/digit(c:S)>B{^c!="" and str_contains("0123456789",c)}
+/// where the text that begins at i ends: after its last "
+f/text_end(s:S,i:I,n:I)>I{
+  ?str_slice(s,i,i+3)=="\"\"\""{
+    j:=i+3
+    @j<n and str_slice(s,j,j+3)!="\"\"\""{j=j+1}
+    @str_slice(s,j+3,j+4)=="\""{j=j+1}
+    ^j+3
+  }
+  j:=i+1
+  @j<n and str_slice(s,j,j+1)!="\""{
+    c:=str_slice(s,j,j+1)
+    ?c=="\\"{j=j+2}:{?c=="{"{
+      /// a value inside, with texts of its own
+      deep:=1
+      j=j+1
+      @j<n and deep>0{
+        d:=str_slice(s,j,j+1)
+        ?d=="\""{j=text_end(s,j,n)}:{
+          ?d=="{"{deep=deep+1}
+          ?d=="}"{deep=deep-1}
+          j=j+1
+        }
+      }
+    }:{j=j+1}}
+  }
+  ^j+1
+}
+f/cut(s:S)>L[T]{
+  out:=[]
+  n:=str_len(s)
+  i:=0
+  l:=1
+  glued:=false
+  @i<n{
+    c:=str_slice(s,i,i+1)
+    ?c=="\n"{
+      l=l+1
+      i=i+1
+      glued=false
+    }:{?c==" " or c=="\t" or c=="\r"{
+      i=i+1
+      glued=false
+    }:{
+      j:=i+1
+      k:="o"
+      ?str_slice(s,i,i+2)=="//" or (i==0 and str_slice(s,0,2)=="#!"){
+        k="c"
+        @j<n and str_slice(s,j,j+1)!="\n"{j=j+1}
+      }:{?c=="\""{
+        k="t"
+        j=text_end(s,i,n)
+      }:{?c=="`"{
+        k="n"
+        @j<n and str_slice(s,j,j+1)!="`"{j=j+1}
+        j=j+1
+      }:{?digit(c){
+        k="d"
+        @digit(str_slice(s,j,j+1)){j=j+1}
+        ?str_slice(s,j,j+1)=="." and digit(str_slice(s,j+1,j+2)){
+          j=j+1
+          @digit(str_slice(s,j,j+1)){j=j+1}
+        }
+      }:{?letter(c){
+        k="n"
+        @j<n and letter(str_slice(s,j,j+1)){j=j+1}
+      }:{
+        %p~["<<=","==","!=","<=",">=","&&","||","=>","..","+=","-=","*=","/=","%=","++","--","<<","&=","|=","^="]{?j==i+1 and str_slice(s,i,i+str_len(p))==p{j=i+str_len(p)}}
+      }}}}}
+      x:=str_slice(s,i,j)
+      ?k=="c"{x=str_trim(str_concat(".",x)) x=str_slice(x,1,str_len(x))}
+      more:=0
+      ?k=="t"{more=str_count(x,"\n")}
+      out=push(out,T{k:k s:x l:l e:l+more g:glued})
+      l=l+more
+      i=j
+      glued=true
+    }}
+  }
+  ^signs(push(out,T{k:"e" s:"" l:l e:l g:false}))
+}
+/// is the < at i of a type, as in list<int>? where its > is, or 0
+f/angle(ts:L[T],i:I)>I{
+  ?i==0{^0}
+  p:=get(ts,i-1)
+  ?p.k!="n"{^0}
+  known:=str_contains(" list map func Option Result tensor Verified Inferred Tainted ",str_join([" ",p.s," "],"")) or str_contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ",str_slice(p.s,0,1))
+  ?i>1{
+    q:=get(ts,i-2)
+    ?q.s=="fn"{known=true}
+  }
+  deep:=0
+  j:=i
+  @j<len(ts){
+    t:=get(ts,j)
+    ?t.s=="<" and t.k=="o"{deep=deep+1}:{?t.s==">" and t.k=="o"{
+      deep=deep-1
+      ?deep==0{
+        after:=get(ts,j+1)
+        ?known or (after.k=="n" and after.l==t.l and word(after.s)==false){^j}
+        ^0
+      }
+    }:{?t.k!="n" and t.s!="," and t.s!="(" and t.s!=")"{^0}}}
+    j=j+1
+  }
+  ^0
+}
+/// > and > are one sign, >>, when nothing is between them and they are not of types. The < and > of a type get the kinds < and >
+f/signs(ts:L[T])>L[T]{
+  kinds:=map_new()
+  %i~range(0,len(ts)){
+    t:=get(ts,i)
+    ?t.k=="o" and t.s=="<" and map_or(kinds,str_int(i),"")==""{
+      e:=angle(ts,i)
+      ?e>0{%j~range(i,e+1){
+        x:=get(ts,j)
+        ?x.k=="o" and (x.s=="<" or x.s==">"){kinds=map_set(kinds,str_int(j),x.s)}
+      }}
+    }
+  }
+  out:=[]
+  i:=0
+  @i<len(ts){
+    t:=get(ts,i)
+    k:=map_or(kinds,str_int(i),t.k)
+    s:=t.s
+    ?k=="o" and s==">"{
+      @i+1<len(ts) and ours(get(ts,i+1)) and map_or(kinds,str_int(i+1),"")==""{
+        x:=get(ts,i+1)
+        s=str_concat(s,x.s)
+        i=i+1
+      }
+    }
+    out=push(out,T{k:k s:s l:t.l e:t.e g:t.g})
+    i=i+1
+  }
+  ^out
+}
+f/ours(t:T)>B{^t.k=="o" and t.g==true and (t.s==">" or t.s==">=")}
+
+/// ---- the pieces, one after another
+
+f/tok(i:I)>T/state{
+  ?i<0{^T{k:"e" s:"" l:0 e:0 g:false}}
+  ?i>=len(toks){^get(toks,len(toks)-1)}
+  ^get(toks,i)
+}
+f/sign(t:T,s:S)>B{^t.s==s and t.k=="o"}
+f/word(s:S)>B{^str_contains(" if else while for in switch case default return and or not try defer let uses requires ensures fuel pure fn public global struct enum import module ",str_join([" ",s," "],""))}
+/// a word after which a value begins
+f/before_value(t:T)>B{
+  ?t.k=="o"{^t.s!=")" and t.s!="]" and t.s!="}" and t.s!="++" and t.s!="--"}
+  ^t.k=="n" and t.s!="default" and t.s!="pure" and word(t.s)
+}
+/// a sign of one value, as the - of -x
+f/alone(i:I)>B/state{
+  t:=tok(i)
+  ?t.k!="o"{^false}
+  ?t.s=="!" or t.s=="~"{^true}
+  p:=tok(i-1)
+  ?t.s=="-"{^i==0 or before_value(p) or p.k=="c"}
+  ?t.s=="++" or t.s=="--"{^i==0 or p.e<t.l or sign(p,"{") or sign(p,";")}
+  ^false
+}
+f/value(t:T)>B{^t.k=="t" or t.k=="d" or (t.k=="n" and word(t.s)==false) or sign(t,")") or sign(t,"]")}
+/// what goes between the piece i and the one before it, in one line
+f/gap(i:I)>S/state{
+  p:=tok(i-1)
+  t:=tok(i)
+  ?t.k=="c"{^" "}
+  ?t.k=="<" or p.k=="<" or t.k==">"{^""}
+  ?t.k=="o" and str_contains(" , ; ) ] : . .. ? ",str_join([" ",t.s," "],"")){^""}
+  ?p.k=="o" and str_contains(" ( [ . .. ",str_join([" ",p.s," "],"")){^""}
+  ?alone(i-1){^""}
+  ?(sign(t,"++") or sign(t,"--")) and alone(i)==false{^""}
+  ?sign(t,"(") or sign(t,"["){?value(p) or p.k==">"{^""}}
+  /// {"a": 1} has nothing inside of its { }
+  ?sign(p,"{") or sign(t,"}"){^""}
+  ^" "
+}
+/// does the { at i open a block? If not it is a map
+f/opens(i:I)>B/state{
+  p:=tok(i-1)
+  ?i==0 or sign(p,"=>") or sign(p,"}") or sign(p,";") or p.k=="c"{^true}
+  ?p.k=="n" and (p.s=="else" or p.s=="default" or p.s=="defer" or p.s=="pure"){^true}
+  ^before_value(p)==false
+}
+/// where the bracket at i is closed
+f/shut(i:I)>I/state{
+  deep:=0
+  @i<len(toks){
+    t:=tok(i)
+    ?t.k=="o"{
+      ?t.s=="(" or t.s=="[" or t.s=="{"{deep=deep+1}
+      ?t.s==")" or t.s=="]" or t.s=="}"{
+        deep=deep-1
+        ?deep==0{^i}
+      }
+    }
+    i=i+1
+  }
+  ^len(toks)-1
+}
+/// does a line that ends with this piece go on?
+f/goes_on(t:T)>B{
+  ?t.k!="o"{^false}
+  ^t.s!=")" and t.s!="]" and t.s!="}" and t.s!="++" and t.s!="--" and t.s!="?" and t.s!=";" and t.s!="{"
+}
+
+/// ---- the writer
+
+f/pad(n:I)>S{
+  s:=""
+  @n>0{
+    s=str_concat(s,"    ")
+    n=n-1
+  }
+  ^s
+}
+f/flush()>U/state{
+  lines=push(lines,cur)
+  cur=""
+}
+/// the pieces from i to j, without j, in one line
+f/flat(i:I,j:I)>S/state{
+  out:=[]
+  %k~range(i,j){
+    ?k>i{out=push(out,gap(k))}
+    t:=tok(k)
+    out=push(out,t.s)
+  }
+  ^str_join(out,"")
+}
+/// has the block at i one statement and no more, in one line, and nothing else to open?
+f/small(i:I)>B/state{
+  e:=shut(i)
+  a:=tok(i)
+  b:=tok(e)
+  ?a.l!=b.l or e==i+1{^e==i+1}
+  %k~range(i+1,e){
+    t:=tok(k)
+    ?t.k=="c" or sign(t,";") or (sign(t,"{") and opens(k)){^false}
+  }
+  ^true
+}
+/// can all the blocks of the if at i stay in one line? They are all so or none is
+f/chain(i:I)>B/state{
+  j:=i
+  @true{
+    @sign(tok(j),"{")==false or opens(j)==false{
+      t:=tok(j)
+      ?t.k=="e" or t.k=="c"{^false}
+      ?sign(t,"(") or sign(t,"[") or sign(t,"{"){j=shut(j)}
+      j=j+1
+    }
+    ?small(j)==false{^false}
+    e:=shut(j)
+    t:=tok(e+1)
+    ?t.s!="else" or t.k!="n"{
+      ^str_len(flat(i,e+1))+4*level+8<wide
+    }
+    j=e+1
+  }
+  ^false
+}
+/// the { } at pos. one: it may stay in one line; fields: they are those of a type
+f/block(one:B,fields:B)>U/state{
+  e:=shut(pos)
+  ?e==pos+1{
+    cur=str_concat(cur,"{}")
+    pos=e+1
+    ^done()
+  }
+  ?one and (small(pos) or (fields and plain(pos,e))){
+    s:=str_join(["{ ",flat(pos+1,e)," }"],"")
+    ?str_len(cur)+str_len(s)<wide or fields==false and str_len(cur)+str_len(s)<=wide{
+      cur=str_concat(cur,s)
+      pos=e+1
+      ^done()
+    }
+  }
+  cur=str_concat(cur,"{")
+  a:=tok(pos)
+  pos=pos+1
+  c:=tok(pos)
+  ?c.k=="c" and c.l==a.l{
+    cur=str_join([cur," ",c.s],"")
+    pos=pos+1
+  }
+  flush()
+  level=level+1
+  many(fields)
+  level=level-1
+  cur=str_concat(pad(level),"}")
+  pos=pos+1
+}
+f/done()>U{}
+/// are the fields from i to e in one line, without comments?
+f/plain(i:I,e:I)>B/state{
+  a:=tok(i)
+  b:=tok(e)
+  ?a.l!=b.l{^false}
+  %k~range(i,e){
+    t:=tok(k)
+    ?t.k=="c"{^false}
+  }
+  ^true
+}
+/// does a function begin at i? With fn, or with the type of what it gives
+f/is_fn(i:I)>B/state{
+  a:=tok(i)
+  ?a.s=="public" and a.k=="n"{^true}
+  ?a.s=="fn" and a.k=="n"{^true}
+  ?a.k!="n" or word(a.s){^false}
+  i=i+1
+  b:=tok(i)
+  ?b.k=="<"{
+    deep:=0
+    @true{
+      x:=tok(i)
+      ?x.k=="e"{^false}
+      ?x.k=="<"{deep=deep+1}
+      ?x.k==">"{deep=deep-1}
+      i=i+1
+      ?deep==0{break}
+    }
+  }
+  n:=tok(i)
+  ?n.k!="n" or word(n.s){^false}
+  o:=tok(i+1)
+  ^sign(o,"(") or o.k=="<" or sign(o,".")
+}
+/// the statement at pos
+f/statement(fields:B)>U/state{
+  cur=pad(level)
+  first:=tok(pos)
+  w:=""
+  ?first.k=="n"{w=first.s}
+  ?is_fn(pos){w="fn"}
+  /// it ends with its block
+  control:=w!="" and str_contains(" if while for switch case default defer fn struct enum ",str_join([" ",w," "],""))
+  one:=w!="switch"
+  ?w=="if"{one=chain(pos)}
+  /// the lines where the open brackets were opened: how deep those are
+  open:=[]
+  here:=level
+  start:=pos
+  @true{
+    t:=tok(pos)
+    ?t.k=="e"{break}
+    p:=tok(pos-1)
+    ?pos>start{
+      ?t.l>p.e or p.k=="c"{
+        /// a line that goes on below
+        flat_else:=len(open)==0 and p.k!="c" and (t.s=="else" and t.k=="n" or sign(t,"{") or control and t.k=="n" and word(t.s))
+        ?flat_else{cur=str_concat(cur," ")}:{
+          flush()
+          here=level+1
+          ?len(open)>0{
+            here=get(open,len(open)-1)+1
+            ?sign(t,")") or sign(t,"]") or sign(t,"}"){here=here-1}
+          }:{?t.s=="else" or sign(t,"{"){here=level}}
+          cur=pad(here)
+        }
+      }:{?sign(t,"{") and opens(pos){cur=str_concat(cur," ")}:{cur=str_concat(cur,gap(pos))}}
+    }
+    ?sign(t,"{") and opens(pos){
+      was:=level
+      level=here
+      block(one,w=="struct" or w=="enum")
+      level=was
+      ?len(open)==0 and control{
+        ?next_else()==false{break}
+      }
+    }:{
+      cur=str_concat(cur,t.s)
+      ?sign(t,"(") or sign(t,"[") or sign(t,"{"){open=push(open,here)}
+      ?(sign(t,")") or sign(t,"]") or sign(t,"}")) and len(open)>0{open=list_slice(open,0,len(open)-1)}
+      pos=pos+1
+      ?fields and sign(t,",") and len(open)==0{break}
+    }
+    ?len(open)==0{
+      n:=tok(pos)
+      l:=tok(pos-1)
+      ?n.k=="e" or sign(n,"}") or sign(n,";"){break}
+      ?n.k=="c"{
+        /// the one after it says whether this goes on
+        after:=pos
+        @after<len(toks) and is_note(after){after=after+1}
+        x:=tok(after)
+        ?goes_on(l)==false and sign(x,"{")==false and (x.s!="else" or x.k!="n"){break}
+      }:{?n.l>l.e and goes_on(l)==false{
+        ?(control and sign(n,"{"))==false and (control and n.k=="n" and str_contains(" else uses requires ensures fuel pure ",str_join([" ",n.s," "],"")))==false{break}
+      }}
+    }
+  }
+  flush()
+}
+f/is_note(i:I)>B/state{
+  t:=tok(i)
+  ^t.k=="c"
+}
+/// after a }: does an else come, maybe with comments before it?
+f/next_else()>B/state{
+  i:=pos
+  @is_note(i){i=i+1}
+  t:=tok(i)
+  ^t.s=="else" and t.k=="n"
+}
+/// what begins at i in the file, outside of everything
+f/kind(i:I)>S/state{
+  ?is_fn(i){^"fn"}
+  t:=tok(i)
+  ?t.k=="c"{^"note"}
+  ?t.k!="n"{^"do"}
+  ?t.s=="module" or t.s=="import" or t.s=="struct" or t.s=="enum"{^t.s}
+  n:=tok(i+1)
+  ?t.s=="global" and n.k=="n" and n.l==t.l{^"global"}
+  ^"do"
+}
+/// statements, up to the } of their block or the end
+f/many(fields:B)>U/state{
+  begun:=false
+  before:=""
+  long:=false
+  @true{
+    @sign(tok(pos),";"){pos=pos+1}
+    t:=tok(pos)
+    ?t.k=="e" or sign(t,"}"){break}
+    p:=tok(pos-1)
+    gone:=begun and t.l>p.e+1
+    at:=len(lines)
+    /// the comments right before it go with it
+    k:=pos
+    @is_note(k){
+      a:=tok(k)
+      b:=tok(k+1)
+      k=k+1
+      ?b.l>a.e+1{break}
+    }
+    what:=""
+    ?level==0{what=kind(k)}
+    ?k>pos{
+      a:=tok(k-1)
+      b:=tok(k)
+      ?b.l>a.e+1 or b.k=="e"{what="note"}
+    }
+    @pos<k{
+      c:=tok(pos)
+      lines=push(lines,str_concat(pad(level),c.s))
+      pos=pos+1
+    }
+    big:=false
+    ?what!="note" and sign(tok(pos),"}")==false{
+      from:=len(lines)
+      statement(fields)
+      /// a comment at its end
+      c:=tok(pos)
+      l:=tok(pos-1)
+      ?sign(c,";"){
+        pos=pos+1
+        c=tok(pos)
+      }
+      ?c.k=="c" and c.l==l.e{
+        lines=list_set(lines,len(lines)-1,str_join([get(lines,len(lines)-1)," ",c.s],""))
+        pos=pos+1
+      }
+      big=len(lines)>from+1
+    }
+    ?begun and (gone or apart(before,what,long or big)){
+      rest:=list_slice(lines,at,len(lines))
+      lines=push(list_slice(lines,0,at),"")
+      %x~rest{lines=push(lines,x)}
+    }
+    begun=true
+    ?what!="note"{long=big}
+    before=what
+  }
+}
+/// does an empty line go between two things that are outside of everything? big: one of the two has many lines
+f/apart(a:S,b:S,big:B)>B{
+  ?a=="" or b==""{^false}
+  ?a=="fn" or b=="fn"{^true}
+  ?b=="note" or a=="note"{^false}
+  ?a=="do" and b=="do"{^false}
+  ?(a=="struct" or a=="enum") and (b=="struct" or b=="enum"){^big}
+  ?(a=="module" or a=="import") and b=="import"{^false}
+  ^a!=b
+}
+/// the text laid out, or "" when that would not be the same pieces
+.f/layout(text:S)>S/state{
+  crlf:=str_contains(text,"\r\n")
+  toks=cut(str_replace(text,"\r\n","\n"))
+  pos=0
+  lines=[]
+  cur=""
+  level=0
+  many(false)
+  ?same(toks,cut(str_join(lines,"\n")))==false{^""}
+  out:=str_concat(str_join(lines,"\n"),"\n")
+  ?len(lines)==0{^""}
+  ?crlf{^str_replace(out,"\n","\r\n")}
+  ^out
+}
+/// the text without its comments
+.f/bare(text:S)>S/state{
+  kept:=[]
+  %t~cut(str_replace(text,"\r\n","\n")){?t.k!="c"{kept=push(kept,t)}}
+  toks=kept
+  pos=0
+  lines=[]
+  cur=""
+  level=0
+  many(false)
+  ^str_concat(str_join(lines,"\n"),"\n")
+}
+/// are they the same pieces? A ; is none
+f/same(a:L[T],b:L[T])>B{
+  i:=0
+  j:=0
+  @true{
+    @i<len(a) and sign(get(a,i),";"){i=i+1}
+    @j<len(b) and sign(get(b,j),";"){j=j+1}
+    ?i>=len(a) or j>=len(b){^i>=len(a) and j>=len(b)}
+    x:=get(a,i)
+    y:=get(b,j)
+    ?x.k!=y.k or x.s!=y.s{^false}
+    i=i+1
+    j=j+1
+  }
+  ^false
+}

@@ -91,17 +91,19 @@ f/files(d:S)>I/io,fs,ffi{
   shapes:=verify.below(d,"shapes.lyn")
   text:="struct Box { int w, int h }\nenum Kind { Big, Small(int) }\npublic Kind kind(Box b) {\n    if b.w * b.h > 9 { return Big }\n    return Small(b.w)\n}\n"
   _w:=write_file(shapes,text)
+  /// the same, with its layout (#1227)
+  laid:=str_replace(text,"}\npublic","}\n\npublic")
   compact:=verify.below(d,"compact.lyn")
   _w=write_file(compact,"m/compact\ni/shapes\n.f/four()>I{^4}\nf/main()>U/io{#shapes.kind(Box{w:2 h:3}){Small(n)>{print(n)} Big>{print(\"big\")}}}\n")
   ?str_trim(get(run([compact]),1))!="2"{bad=bad+1 print("compact imports easy")}
   easy:=verify.below(d,"easy.lyn")
   _w=write_file(easy,"import compact\nswitch shapes.kind(Box(5, compact.four())) { case Big { print(\"big\") } case Small(n) { print(n) } }\n")
   ?str_trim(get(run([easy]),1))!="big"{bad=bad+1 print(str_concat("easy imports both: ",get(run([easy]),1)))}
-  ?get(run(["easy",shapes]),1)!=text{bad=bad+1 print("lyn easy changed an easy file")}
+  ?get(run(["easy",shapes]),1)!=laid{bad=bad+1 print("lyn easy of an easy file")}
   ?get(run(["compact",compact]),1)!=read_file(compact){bad=bad+1 print("lyn compact changed a compact file")}
-  ?get(run(["--fmt",shapes]),1)!=text{bad=bad+1 print("lyn --fmt changed an easy file")}
+  ?get(run(["--fmt",shapes]),1)!=laid{bad=bad+1 print("lyn --fmt of an easy file")}
   _p:=run(["--fmt",d])
-  ?read_file(shapes)!=text{bad=bad+1 print("lyn --fmt of a folder changed an easy file")}
+  ?read_file(shapes)!=laid{bad=bad+1 print("lyn --fmt of a folder with an easy file")}
   c:=get(run(["--check",shapes]),1)
   ?str_contains(c,"check ok")==false{bad=bad+1 print(str_concat("--check: ",c))}
   print(str_join(["files: ",str_int(bad)," wrong"],""))

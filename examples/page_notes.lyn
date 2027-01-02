@@ -12,12 +12,16 @@ fn change(State s, Act a) {
             return State(s.notes, "", str_trim(s.typing), s.saved, "")
         }
         case Got(r) {
-            if r.status != 200 { return State(s.notes, s.typing, s.saving, s.saved, "The notes did not come: {r.text}") }
+            if r.status != 200 {
+                return State(s.notes, s.typing, s.saving, s.saved, "The notes did not come: {r.text}")
+            }
             return State(list_filter(split(r.text, "\n"), (x) => x != ""), s.typing, s.saving, s.saved, "")
         }
         // another number, so the notes are asked again
         case Saved(r) {
-            if r.status != 200 { return State(s.notes, s.saving, "", s.saved, "It was not saved: {r.text}") }
+            if r.status != 200 {
+                return State(s.notes, s.saving, "", s.saved, "It was not saved: {r.text}")
+            }
             return State(s.notes, s.typing, "", s.saved + 1, "")
         }
         case Again { return State(s.notes, s.typing, s.saving, s.saved + 1, s.wrong) }
@@ -27,7 +31,9 @@ fn change(State s, Act a) {
 // What a state waits for. One that was not there before begins, and one that is not there any more is left
 fn asks(State s) {
     out = [page.ask("notes {s.saved}", "/notes", (r) => Got(r)), page.wait("every 5 s", 5000, Again)]
-    if s.saving != "" { out = push(out, page.tell("save {s.saved}", "/notes", s.saving, (r) => Saved(r))) }
+    if s.saving != "" {
+        out = push(out, page.tell("save {s.saved}", "/notes", s.saving, (r) => Saved(r)))
+    }
     return out
 }
 
@@ -46,4 +52,6 @@ fn view(State s) {
     ])
 }
 
-public fn app() { return page.asking(page.app("Notes", [page.back("#f3f5f8")], State([], "", "", 0, ""), change, view), asks) }
+public fn app() {
+    return page.asking(page.app("Notes", [page.back("#f3f5f8")], State([], "", "", 0, ""), change, view), asks)
+}

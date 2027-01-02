@@ -10634,6 +10634,8 @@ nat_e507: leaq	.Lenv_ovf(%rip), %rdi
 	.string	"/proc/self/exe"
 .Lfmt_cmd:
 	.string	"fmt"
+.Lfmt_easy:
+	.string	"easy"
 .LC218:
 	.string	"m %s\n\n"
 .LC219:
@@ -12137,6 +12139,19 @@ fmt_check_exec:
 	movl	$2, %edi
 	call	exit@PLT
 	.size	fmt_check_exec, .-fmt_check_exec
+	/* lyn easy FILE, rdi: the layout of the easy form is written in Lyn */
+	.globl	fmt_easy_exec
+	.type	fmt_easy_exec, @function
+fmt_easy_exec:
+	leaq	fmt_av(%rip), %rbx
+	movq	%rdi, 16(%rbx)
+	leaq	.Lfmt_exe(%rip), %rax
+	movq	%rax, (%rbx)
+	leaq	.Lfmt_easy(%rip), %rax
+	movq	%rax, 8(%rbx)
+	movl	$3, %ecx
+	jmp	2b
+	.size	fmt_easy_exec, .-fmt_easy_exec
 
 	/* the arguments from number ebp on, of r13d at r12, are the ones that args() gives */
 	.type	own_args, @function

@@ -28,7 +28,7 @@ flowchart LR
 - `lyn easy FILE` prints the easy form and `lyn compact FILE` prints the compact form.
 - The two forms mean the same program. The translator adds nothing that the compact form cannot say.
 - An error names the line of the file its author wrote. What the translator finds says the column too, in the words of the easy form; what `--check` finds after it says types by their compact names, such as `I`.
-- `lyn --fmt` leaves a file in the easy form as it is.
+- `lyn --fmt` lays out a file in the easy form ([below](#layout)), and `lyn easy` writes with the same layout.
 
 ## A first program
 
@@ -181,6 +181,116 @@ f/main()>U/io{
 Ana 2
 true true
 ```
+
+## Layout
+
+`lyn --fmt FILE` prints an easy file with one layout, `lyn --fmt FOLDER` writes it, and `lyn --fmt --check` names the files that would change and ends with 1. Only the space between the pieces changes. This file:
+
+```text
+import sys
+struct P { x, y }
+fn add(a, b) {
+ return a+b
+}
+fn sign(n){ if n<0{return -1}else if n==0 {return 0}
+  x=[1,2];return len(x) } // two things
+print(add(1,2),P(3,4).y)
+```
+
+becomes:
+
+```text
+import sys
+
+struct P { x, y }
+
+fn add(a, b) {
+    return a + b
+}
+
+fn sign(n) {
+    if n < 0 { return -1 } else if n == 0 { return 0 }
+    x = [1, 2]
+    return len(x)
+} // two things
+
+print(add(1, 2), P(3, 4).y)
+```
+
+- Four spaces for each block, one statement in each line, and no `;`.
+- A space on each side of a sign of two values, and after a comma. None inside `( )`, `[ ]` and the `{ }` of a map.
+- A block that was in one line stays there when it has one statement and the line has up to 100 letters. The blocks of an `if` with its `else` are all so, or none is.
+- An empty line on each side of a function, and between the imports, the types, the `global` values and the statements. Any other empty line stays, and two or more become one.
+- The line breaks inside `( )`, `[ ]` and the `{ }` of a map stay. So do comments and texts.
+
+A file with a mistake is not laid out: the mistake is said, and nothing is written.
+
+## Types, effects and names
+
+```easy
+module said
+
+fn twice(n) {
+    return n * 2
+}
+
+fn greet(string name) uses io {
+    print("hi " + name)
+}
+
+public int half(int n) pure {
+    return n / 2
+}
+
+compact = "m/a\nf/main()>U/io\{print(1)}\n"
+greet("Ana")
+print(twice(4), half(4), contains(compact, "\{print"))
+```
+
+```lyn
+m/said
+f/twice(n:I)>I{
+  ^n*2
+}
+f/greet(name:S)>U/io{
+  print(str_concat("hi ",name))
+}
+.f/half(n:I)>I{
+  ^n/2
+}
+f/main()>U/io{
+  compact:="m/a\nf/main()>U/io{print(1)}\n"
+  greet("Ana")
+  print(str_join([str_int(twice(4))," ",str_int(half(4))," ",json_stringify(str_contains(compact,"{print"))],""))
+}
+```
+```text
+hi Ana
+8 2 true
+```
+
+**Types.** A type may be left out when something in the program says it: `twice(4)` says that `n` is an `int`. It has to be there when nothing does, as in a `public fn` that this file does not call, or an empty list that nobody fills. `lyn easy` writes all of them: the compact file has them, and without one a function that nobody calls could not be read again.
+
+**Effects.** They are found by themselves, so `uses` may be left out, as in `twice` and in the statements outside of functions. Write `uses io` when a function may have that effect and no other, and `pure` when it may have none: then `--check` refuses a change that brings one in. `lyn easy` writes `uses` only when the head of the compact file says an effect that the function does not need.
+
+**`\{`.** In a text `{` begins a value. A text with a program in the compact form, as `compact` above, has `\{` for each `{` that is only a sign, or it is between `"""` and `"""`.
+
+**Names.** These are the names to use in the easy form. The compact ones are the same functions and go on working:
+
+| Use | The same |
+|---|---|
+| `len(s)` | `str_len(s)`, and `len` of a list or a map |
+| `contains(s, t)` | `str_contains` |
+| `split(s, ",")` `join(xs, ",")` | `str_split` `str_join` |
+| `trim(s)` `upper(s)` `lower(s)` | `str_trim` `str_upper` `str_lower` |
+| `replace(s, a, b)` | `str_replace` |
+| `xs[0]` `m["a"]` | `get` `map_at` |
+| `a + b` of two texts, `"{n}"` | `str_concat` `str_int` `str_float` |
+| `str_find` `str_slice` `push` `keys` `map_or` `print` | they have only this name |
+
+## The other commands
+
+`lyn lint FILE` and `lyn fix FILE` take an easy file, and say its own lines. `lyn fix` adds to `uses` the effect that is missing. It does not touch a function that says `pure`.
 
 ## Every form
 
@@ -425,7 +535,7 @@ lyn compact app.lyn   # what the easy file becomes in the compact form
 lyn easy old.lyn      # a first draft of an easy file from a compact one
 ```
 
-`lyn --fmt` leaves easy files as they are today, and `lyn lint` and `lyn fix` read the compact form; use `lyn --check` for the easy form.
+`lyn --fmt`, `lyn lint` and `lyn fix` take easy files too ([Layout](#layout) and [The other commands](#the-other-commands)).
 
 ### A larger migration
 
@@ -537,7 +647,7 @@ zero
 ## Limits
 
 - A module in the easy form that imports itself by way of others is an error, which says to write one of them in the compact form.
-- `lyn fix`, `lyn lint` and the other commands that read the text of a program look for the compact form. They do not say much of an easy file.
+- Other commands that read the text of a program, such as `lyn doc`, `lyn shrink` and `lyn names`, look for the compact form. They do not say much of an easy file.
 - A function inside another reads the variables outside of it, and cannot change them.
 
 ## Before the language settles

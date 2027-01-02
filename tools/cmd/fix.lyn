@@ -9,6 +9,8 @@ i/proc
 /// call written in a comment or a text is not one. When --check passes at the end, the files that changed are written back; when it stops at
 /// another mistake, or at a function that is not in FILE or beside it (std), nothing is written, and fix says why. Exit 0 when it wrote or there
 /// was nothing to write, 1 when it could not.
+/// In the easy form the effects are found by themselves, and only a head with uses can lack one: it is added there. A function that says pure
+/// stays so, and fix says which one it is: one of the two things is wrong, and only who wrote it knows which
 
 /// where the text b starts in s, from k on, or -1
 f/at(s:S,b:S,k:I)>I{
@@ -34,6 +36,40 @@ f/needs(out:S)>L[S]{
   d:=str_find(whole,".")
   ?d<1{^[]}
   ^[str_slice(whole,0,d),str_slice(whole,d+1,str_len(whole)),eff]
+}
+/// the same of a file in the easy form: [file, function, effect, line, column] of a head with uses that lacks one, or []
+f/lacks(out:S)>L[S]{
+  i:=at(out,"line ",0)
+  c:=at(out,", column ",0)
+  a:=at(out,": `",0)
+  b:=at(out,"` needs the effect `",0)
+  e:=at(out,"`, and its head does not say it in ",0)
+  ?i<0 or c<i or a<c or b<a or e<b{^[]}
+  rest:=str_slice(out,e+35,str_len(out))
+  ^[str_trim(get(str_split(rest,"\n"),0)),str_slice(out,a+3,b),str_slice(out,b+20,e),str_slice(out,i+5,c),str_slice(out,c+9,a)]
+}
+/// the text of an easy file with the effect after the others of its uses, "" when that is not found. line, col: the name of the function
+f/with_uses(text:S,line:I,col:I,eff:S)>S{
+  i:=0
+  %_k~range(1,line){i=at(text,"\n",i)+1}
+  u:=at(text," uses ",i+col-1)
+  ?u<0{^""}
+  /// after the last name of the list
+  j:=u+6
+  last:=0-1
+  @true{
+    @str_slice(text,j,j+1)==" "{j=j+1}
+    k:=j
+    @plain(str_slice(text,k,k+1)){k=k+1}
+    ?k==j{break}
+    last=k
+    j=k
+    @str_slice(text,j,j+1)==" "{j=j+1}
+    ?str_slice(text,j,j+1)!=","{break}
+    j=j+1
+  }
+  ?last<0{^""}
+  ^str_join([str_slice(text,0,last),", ",eff,str_slice(text,last,str_len(text))],"")
 }
 /// the module a file says it is: its m/ line
 f/module_of(text:S)>S{
@@ -138,7 +174,25 @@ f/main()>U/io,fs{
     out:=proc.run([me,"--check",sys.join(tmp,mine)],[],"",60000)
     ?get(out,0)=="0"{done=true}:{
       need:=needs(get(out,1))
-      ?len(need)==0{
+      easy:=lacks(get(out,1))
+      ?len(easy)>0{
+        name:=get(easy,0)
+        new:=""
+        ?has(names,name)==true{
+          where:=sys.below(tmp,name)
+          new=with_uses(read_file(where),sys.int_or(get(easy,3),0),sys.int_or(get(easy,4),0),get(easy,2))
+          ?new!=""{w:=write_file(where,new)}
+        }
+        ?new==""{
+          why=str_concat("fix cannot write what --check asks for:\n",str_trim(get(out,1)))
+          done=true
+        }:{
+          shown:=name
+          ?dir!="."{shown=sys.join(dir,name)}
+          said=push(said,str_join([shown,":",get(easy,3),"  ",get(easy,1),"  uses ",get(easy,2)],""))
+          ?has(touched,name)==false{touched=push(touched,name)}
+        }
+      }:{?len(need)==0{
         why=str_concat("--check stops at a mistake that is not an effect:\n",str_trim(get(out,1)))
         done=true
       }:{
@@ -178,7 +232,7 @@ f/main()>U/io,fs{
             }
           }
         }
-      }
+      }}
     }
   }
   %s~said{r=sys.line(s)}
