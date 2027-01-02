@@ -1693,8 +1693,15 @@ get_out:					/* rdi an index that is not in a list of rsi */
 	movq	%rdi, %rsi
 	leaq	get_far_t(%rip), %rdi
 	jmp	1b
+	.globl	set_out
+set_out:					/* and of list_set (fe_surface.S) */
+	movq	%rsi, %rdx
+	movq	%rdi, %rsi
+	leaq	set_far_t(%rip), %rdi
+	jmp	1b
 	.section .rodata
 get_far_t: .string "E515: get: there is no element %ld, the list has %ld"
+set_far_t: .string "E515: list_set: there is no element %ld, the list has %ld"
 	.text
 
 /* get_or(xs, i, other): the element, or other when i is not in the list */

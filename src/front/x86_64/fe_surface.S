@@ -2171,7 +2171,11 @@ surf_host_call:
 	call	surf_arg
 	cmpl	$4, (%rsp)
 	jne	.Lh_setbad
-	movl	32(%rsp), %ebx
+	movslq	32(%rsp), %rsi
+	movq	56(%rsp), %rdi
+	cmpq	%rsi, %rdi			/* all of its 64 bits, and below 0 is outside too */
+	jae	set_out
+	movl	%esi, %ebx
 	movslq	%ebx, %rdi
 	imulq	$40, %rdi, %rdi
 	call	al_aalloc
@@ -2194,17 +2198,10 @@ surf_host_call:
 	addl	$1, %ecx
 	jmp	.Lh_sc
 .Lh_sd:
-	movl	56(%rsp), %eax
-	testl	%eax, %eax
-	js	.Lh_sok
-	cmpl	%ebx, %eax
-	jge	.Lh_sok
-	movslq	%eax, %rax
-	imulq	$40, %rax, %rax
+	imulq	$40, 56(%rsp), %rax
 	leaq	(%r14,%rax), %rdi
 	leaq	96(%rsp), %rsi
 	call	surf_vcopy
-.Lh_sok:
 	movl	$4, (%r15)
 	movq	$0, 8(%r15)
 	movq	$0, 16(%r15)
@@ -11554,15 +11551,17 @@ rk_e:
 	popq	%rbx
 	ret
 
-/* rbx the expression of rk_e. When it is get of a written list at a written index outside it, --check says E515. */
+/* rbx the expression of rk_e. When it is get or list_set of a written list at a written index outside it, --check says E515. */
 	.type	rk_seen_get, @function
 rk_seen_get:
 	testq	%rbx, %rbx
 	je	9f
 	cmpl	$3, (%rbx)
 	jne	9f
-	cmpl	$2, 40(%rbx)
-	jne	9f
+	movl	40(%rbx), %eax
+	subl	$2, %eax
+	cmpl	$1, %eax
+	ja	9f
 	pushq	%rbx
 	pushq	%r12
 	movq	24(%rbx), %rdi
@@ -11571,7 +11570,10 @@ rk_seen_get:
 	jns	8f
 	movq	24(%rbx), %rdi
 	leaq	rk_getn(%rip), %rsi
-	call	qcmp
+	cmpl	$2, 40(%rbx)
+	je	3f
+	leaq	.Lsurf_lset(%rip), %rsi
+3:	call	qcmp
 	testl	%eax, %eax
 	jne	8f
 	movq	24(%rbx), %rdi
@@ -11597,8 +11599,8 @@ rk_seen_get:
 	cmpl	$0, rk_say(%rip)
 	je	8f
 	leaq	rk_getfar(%rip), %rdi
-	movq	%rdx, %rsi
-	movl	%r12d, %edx
+	movq	24(%rbx), %rsi
+	movl	%r12d, %ecx
 	xorl	%eax, %eax
 	call	al_die
 8:	popq	%r12
@@ -14135,7 +14137,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.byte	0
 	.byte	0
 rk_getn: .string "get"
-rk_getfar: .string "E515: get: there is no element %ld, the list has %d"
+rk_getfar: .string "E515: %s: there is no element %ld, the list has %d"
 rk_div0: .string "E514: division by zero"
 rk_apart: .string "E318: `%c` has an F at one side and an I at the other: only a number that is written there is an F: 1.0, or to_float(n)"
 rk_split: .string "E318: `%c` has an F at one side, and at the other a division of two I, that drops what is after the point: 1/2 is 0. Write 1.0/2"

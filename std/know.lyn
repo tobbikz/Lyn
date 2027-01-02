@@ -31,7 +31,7 @@ m/know
   ["get_or(xs:L,i:I,other)>T","get or default missing index list","item i, or other when i is not in the list","get_or([10,20],9,7)","7"],
   ["push(xs:L,x)>L","push append add insert list array","the list with x at its end: xs=push(xs,x)","push([1],2)","[1, 2]"],
   ["list_pop(xs:L)>L","pop remove last list array","the list without its last item","list_pop([1,2])","[1]"],
-  ["list_set(xs:L,i:I,x)>L","set update assign replace index list array","the list with x at i","list_set([1,2],0,9)","[9, 2]"],
+  ["list_set(xs:L,i:I,x)>L","set update assign replace index list array","the list with x at i. Outside is E515: push puts one more","list_set([1,2],0,9)","[9, 2]"],
   ["list_slice(xs:L,from:I,to:I)>L","slice take drop sublist list array","items from `from` up to, without, `to`","list_slice([1,2,3],1,3)","[2, 3]"],
   ["list_rev(xs:L)>L","reverse reversed list array","the other way round","list_rev([1,2])","[2, 1]"],
   ["list_sort(xs:L[S],how:I)>L[S]","sort order sorted list array","texts only. 0 by bytes, 1 by the number they start with","list_sort([\"10\",\"9\"],1)","[9, 10]"],
