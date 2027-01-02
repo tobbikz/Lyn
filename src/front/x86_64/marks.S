@@ -7113,7 +7113,7 @@ mk_plains:					/* what they give has only the marks of what they get, and nothin
 8:	.ascii	"\n"
 	.skip	16-(.-8b), 0
 	.endr
-	.irp	n, str_chr, str_float, str_format, join3, list_set, list_slice, list_rev, list_sort, list_sum, map_new, map_set, map_get, map_or, get_or, keys, json_stringify, assert, args, abs, clamp
+	.irp	n, str_chr, str_float, str_format, join3, list_set, list_slice, list_rev, list_sort, list_sum, map_new, map_set, map_get, map_or, map_at, map_del, get_or, keys, json_stringify, assert, args, abs, clamp
 8:	.ascii	"\n"
 	.skip	16-(.-8b), 0
 	.endr
@@ -7299,7 +7299,7 @@ mk_how3: .string "`%s`, a guess that is not verified: the head of %s.%s at %s:%l
 mk_asn: .string "(value:type)"
 mk_case: .string "the case of an enum"
 mk_idle: .string "str_trim", "str_upper", "str_lower", "json_stringify", "json_parse", "json_read", "to_float", "to_int", "str_chr", "F_of", "str_format", "str_slice", "txt_slice", "str_split", "txt_list"
-	.string	"str_packed", "str_hex", "get", "get_or", "push", "list_set", "list_slice", "list_rev", "list_sort", "list_map", "list_sum", "map_new", "map_set", "map_get", "keys"
+	.string	"str_packed", "str_hex", "get", "get_or", "push", "list_set", "list_slice", "list_rev", "list_sort", "list_map", "list_sum", "map_new", "map_set", "map_get", "map_at", "map_del", "keys"
 	.string	"len", "str_len", "str_find", "str_count", "taint", "infer", "assume", "now_ms", "range", "args", "env_get", "abs", "name_id", "name_of", ""
 mk_said: .string "the head of the function says so"
 mk_bad:	.string	"E340: `%s` takes %s, and here it gets %s: a function that looks at it first, and whose head says >V[S,%s], can let it in"
@@ -7349,10 +7349,10 @@ mk_names:
 	MK	y-, json_parse, json_read, str_packed, str_hex
 	MK	a-, str_split, txt_list
 	MK	r-, str_replace
-	MK	g-, get, get_or
+	MK	g-, get, get_or, map_at
 	MK	p-, push
 	MK	e-, list_set
-	MK	l-, list_slice, list_rev, list_sort
+	MK	l-, list_slice, list_rev, list_sort, map_del
 	MK	f-, list_filter
 	MK	m-, list_map
 	MK	n-, map_new

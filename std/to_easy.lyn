@@ -554,7 +554,7 @@ f/ex(p:P,n0:N)>S/io,ffi{
     }
     s:=callee(n)
     a:=args_of(p,n.a,1)
-    ?s=="get" and len(n.a)==3{^str_join([side(p,get(n.a,1),90),"[",ex(p,get(n.a,2)),"]"],"")}
+    ?(s=="get" or s=="map_at") and len(n.a)==3 and map_or(p.mine,s,0)==0{^str_join([side(p,get(n.a,1),90),"[",ex(p,get(n.a,2)),"]"],"")}
     ?s=="range"{^str_join(["range(",a,")"],"")}
     %x~["upper","lower","split","trim","join","replace","contains"]{
       ?s==str_concat("str_",x) and map_or(p.mine,x,0)==0{s=x}

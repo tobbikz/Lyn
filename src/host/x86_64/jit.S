@@ -738,14 +738,16 @@ jkit0:
 	.set	K_MGET, 17
 	.set	K_SINT, 18
 	.set	K_CHR, 19
-	.set	K_IS, 20				/* and those of recs.S, that no program can name */
-	.set	K_OK, 21
-	.set	K_FI, 22
-	.set	K_FB, 23
-	.set	K_FF, 24
-	.set	K_COL, 25
-	.set	K_ROW, 26
-	.set	K_ROWS, 27
+	.set	K_MAT, 20
+	.set	K_MDEL, 21
+	.set	K_IS, 22				/* and those of recs.S, that no program can name */
+	.set	K_OK, 23
+	.set	K_FI, 24
+	.set	K_FB, 25
+	.set	K_FF, 26
+	.set	K_COL, 27
+	.set	K_ROW, 28
+	.set	K_ROWS, 29
 	.set	K_BIT, 0x80				/* bits and what is left of a division: from here on, by which one: 0 or 1 xor 2 and 3 shl 4 shr 5 shr0 6 mod 7 not */
 jk_names:
 	JK	K_BE, mem_be
@@ -763,6 +765,8 @@ jk_names:
 	JK	K_MSET, map_set
 	JK	K_MOR, map_or
 	JK	K_MGET, map_get
+	JK	K_MAT, map_at
+	JK	K_MDEL, map_del
 	JK	K_STRICT, str_contains
 	JK	K_SINT, str_int
 	JK	K_CHR, str_chr
@@ -3458,6 +3462,12 @@ jcall:
 	leaq	nat_mapget(%rip), %rdx
 	cmpl	$K_MGET, %eax
 	je	2f
+	leaq	nat_mapat(%rip), %rdx
+	cmpl	$K_MAT, %eax
+	je	2f
+	leaq	nat_mapdel(%rip), %rdx
+	cmpl	$K_MDEL, %eax
+	je	2f
 	leaq	nat_cat1(%rip), %rdx
 	jmp	2f
 1:	decl	%ecx
@@ -3470,6 +3480,8 @@ jcall:
 	testl	%r13d, %r13d
 	jne	31f
 	cmpl	$K_MSET, %eax
+	je	31f
+	cmpl	$K_MDEL, %eax			/* what it gives may be the same map: it is not only of the variable any more */
 	je	31f
 	call	jraw1				/* they look at the first one where it is */
 31:	call	jplace

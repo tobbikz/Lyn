@@ -866,7 +866,7 @@ f/ended_file(c:C)>I/io,ffi{
 f/table()>L[S]{^["str_len:S>I","str_int:I>S","str_float:F>S","str_concat:S;S>S","str_join:L[S];S>S","str_split:S;S>L[S]","str_slice:S;I;I>S","str_find:S;S>I",
   "str_contains:S;S>B","str_replace:S;S;S>S","str_trim:S>S","str_upper:S>S","str_lower:S>S","str_count:S;S>I","str_code:S;I>I","str_chr:I>S","to_float:I>F",
   "to_int:F>I","push:L[a];a>L[a]","get:L[a];I>a","get_or:L[a];I;a>a","list_set:L[a];I;a>L[a]","list_slice:L[a];I;I>L[a]","list_rev:L[a]>L[a]","list_sum:L[I]>I",
-  "range:I;I>L[I]","map_new:>M[a,b]","map_set:M[a,b];a;b>M[a,b]","map_get:M[a,b];a>Option[b]","map_or:M[a,b];a;b>b","keys:M[a,b]>L[a]","args:>L[S]",
+  "range:I;I>L[I]","map_new:>M[a,b]","map_set:M[a,b];a;b>M[a,b]","map_get:M[a,b];a>Option[b]","map_at:M[a,b];a>b","map_del:M[a,b];a>M[a,b]","map_or:M[a,b];a;b>b","keys:M[a,b]>L[a]","args:>L[S]",
   "env_get:S>S","exit:I>U/io","now_ms:>I","mem_rest:>I/io","sleep_ms:I>I","random_int:I;I>I","list_sort:L[a];?>L[a]","list_filter:L[a];Fn>L[a]","read_file:S>S/fs","write_file:S;S>S/fs","list_dir:S>L[S]/fs",
   "json_parse:S>Json","json_stringify:a>S","abs:I>I","dbg:a>a/io","sh_eval:S>S/io","proc_run:L[S];S>S/io","http_get:S>S/net"]}
 /// the others, as signature:names. A ? is what the language does not ask for
@@ -1509,6 +1509,23 @@ f/operate(c:C,n:I,force:B)>B/io,ffi{
   _b:=unify(c,a,ty(z,2,0,0,0))
   ^went(unify(c,t,a))
 }
+/// m[k] is the value, and who asks whether it is there has to ask in another way: says which
+f/sure(c:C,n:I,how:S)>I/io,ffi{
+  z:=c.z
+  ?nd(z,n,0)!=10 or tname(c,nd(z,nd(z,n,2),6))!="M" or tname(c,nd(z,n,6))=="Option" or tk_of(z,nd(z,n,6))==0{^0}
+  fail(c,nd(z,n,1),str_join(["`m[k]` gives the value, and stops when there is none: write `",how,"` here"],""))
+  ^0
+}
+/// x == none, where x is never none: the answer would always be the same one
+f/never(c:C,tok:I,n:I)>I/io,ffi{
+  z:=c.z
+  s:=tname(c,nd(z,n,6))
+  ?nd(z,n,0)==16 or s=="Option" or s=="Json" or is_letter(c,s)==true{^0}
+  sure(c,n,"map_get(m, k)")
+  ?s=="" and tk_of(z,nd(z,n,6))!=2{^0}
+  fail(c,tok,str_join(["this is ",say(c,nd(z,n,6)),", and never none. What may be missing comes from a function that gives none too, as map_get(m, k)"],""))
+  ^0
+}
 f/place(c:C,n:I,force:B)>B/io,ffi{
   z:=c.z
   a:=nd(z,nd(z,n,2),6)
@@ -1525,8 +1542,7 @@ f/place(c:C,n:I,force:B)>B/io,ffi{
   }
   ?s=="M"{
     flow(c,arg(c,a,0),nd(z,n,3))
-    ?nd(z,n,8)==2{^went(unify(c,t,arg(c,a,1)))}
-    ^went(unify(c,t,con1(c,"Option",arg(c,a,1))))
+    ^went(unify(c,t,arg(c,a,1)))
   }
   ?s=="S"{
     _i:=flow(c,con(c,"I"),nd(z,n,3))
@@ -1695,6 +1711,7 @@ f/call(c:C,n:I)>I/io,ffi{
     ?s=="or_else"{
       x:=first(c,n)
       e:=anew(c)
+      _i:=sure(c,x,"map_or(m, k, other)")
       ?tname(c,nd(z,x,6))!="Result"{unify(c,nd(z,x,6),con1(c,"Option",e))}:{e=arg(c,nd(z,x,6),0)}
       ?i!=2{fail(c,tok,"`or_else` takes 2 values")}
       _i:=flow(c,e,nd(z,nd(z,a,7),2))
@@ -2115,6 +2132,8 @@ f/plain(o:W,n:I)>S/io,ffi{
       ^str_join([bit_name(c,tok,bits(p)),"(",ex(o,a),",",ex(o,b),")"],"")
     }
     h:=holds(p)
+    ?h==4 and nd(z,a,0)==16{_i:=never(c,tok,b)}
+    ?h==4 and nd(z,b,0)==16{_i:=never(c,tok,a)}
     ?p=="&&"{p="and"}
     ?p=="||"{p="or"}
     ?p=="+" and tname(c,nd(z,n,6))=="L"{fail(c,tok,"two lists go together in a statement of their own: xs += ys")}
@@ -2159,11 +2178,12 @@ f/plain(o:W,n:I)>S/io,ffi{
         ?v=="B"{zero="false"}
         ?v=="L"{zero="[]"}
         ?v=="M"{zero="map_new()"}
-        ^str_join(["map_or(",x,",",y,",",zero,")"],"")
+        ^str_join([ours(c,tok,"map_or"),"(",x,",",y,",",zero,")"],"")
       }
-      ^str_join(["map_get(",x,",",y,")"],"")
+      ^str_join([ours(c,tok,"map_at"),"(",x,",",y,")"],"")
     }
-    ^str_join(["get(",x,",",y,")"],"")
+    ?s=="Json" and tname(c,nd(z,b,6))=="S"{^str_join([ours(c,tok,"map_at"),"(",x,",",y,")"],"")}
+    ^str_join([ours(c,tok,"get"),"(",x,",",y,")"],"")
   }
   ?k==9{
     m:=mod_of(c,n)
@@ -2307,6 +2327,7 @@ f/stat(o:W,n:I,pad:S)>L[L[S]]/io,ffi{
   ?k==32{
     h:=nd(z,n,8)
     ?h>0{
+      _i:=never(c,nd(z,a,1),nd(z,a,2))
       name:=ex(o,nd(z,a,2))
       yes:=b
       no:=d
@@ -2385,6 +2406,11 @@ f/pattern_of(o:W,n:I)>S/io,ffi{
   }
   ^plain(o,n)
 }
+/// what `[ ]` is written with. A function of the program with that name would be called in its place
+f/ours(c:C,tok:I,s:S)>S/io,ffi{
+  ?map_or(c.fns,s,0)>0{fail(c,tok,str_join(["`[ ]` is written with `",s,"`, and this program has another function with that name: give yours another one"],""))}
+  ^s
+}
 /// target = the text v: a name gets it, a field or a place makes its whole again
 f/set(o:W,n:I,v:S)>S/io,ffi{
   c:=o.c
@@ -2393,7 +2419,7 @@ f/set(o:W,n:I,v:S)>S/io,ffi{
   ?nd(z,n,0)==10{
     f:="list_set"
     ?tname(c,nd(z,a,6))=="M"{f="map_set"}
-    ^set(o,a,str_join([f,"(",ex(o,a),",",ex(o,nd(z,n,3)),",",v,")"],""))
+    ^set(o,a,str_join([ours(c,nd(z,n,1),f),"(",ex(o,a),",",ex(o,nd(z,n,3)),",",v,")"],""))
   }
   ?nd(z,n,0)==9{
     rec:=map_or(c.recs,tname(c,nd(z,a,6)),0)
@@ -3082,8 +3108,12 @@ f/write(c:C,list:L[I],modname:S,found:L[S],notes:L[L[S]],lines:B)>S/io,ffi{
     "f/easy_text[T](x:T)>S{s:=json_stringify(x)\n  ?str_slice(s,0,1)!=\"\\\"\"{^s}\n  ^json_parse(s)}"]{
     head:=str_slice(l,2,9)
     uses_it:=false
-    %x~out{?str_contains(get(x,1),head){uses_it=true}}
-    ?uses_it==true{out=push(out,["",l])}
+    has_it:=false
+    %x~out{
+      ?str_contains(get(x,1),head){uses_it=true}
+      ?str_slice(get(x,1),0,9)==str_slice(l,0,9){has_it=true}
+    }
+    ?uses_it==true and has_it==false{out=push(out,["",l])}
   }
   /// and as one text
   txt:=[]

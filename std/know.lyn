@@ -42,6 +42,8 @@ m/know
   ["map_new()>M","map dict dictionary hashmap object new","an empty map","map_new()","{}"],
   ["map_set(m:M,k:S,v)>M","map dict set put insert update","the map with v at k: m=map_set(m,k,v)","map_set(map_new(),\"a\",1)","{a:1}"],
   ["map_get(m:M,k:S)>Option","map dict get lookup has contains key","Some(v) or None","map_get(map_set(map_new(),\"a\",1),\"a\")","Some(1)"],
+  ["map_at(m:M,k:S)","map dict get value at key index json","the value at k. E515 when there is none: map_or and map_get are for that. Also for Json","map_at(map_set(map_new(),\"a\",1),\"a\")","1"],
+  ["map_del(m:M,k:S)>M","map dict delete remove erase drop key","the map without k: m=map_del(m,k)","map_del(map_set(map_new(),\"a\",1),\"a\")","{}"],
   ["map_or(m:M,k:S,other)","map dict get default lookup has json field","the value at k, or other. Also for Json","map_or(map_new(),\"a\",0)","0"],
   ["keys(m:M)>L[S]","keys map dict iterate entries json","the names, in the order they came","keys(map_set(map_new(),\"a\",1))","[a]"],
   ["or_else(o,other)","unwrap default fallback option result coalesce","the value inside, or other","or_else(None,3)","3"],

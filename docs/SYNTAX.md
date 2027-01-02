@@ -26,7 +26,7 @@ Every form of Lyn with one tested example. `tests/dogfood/syntax_reference.lyn` 
 | any type | `f/id[T](x:T)>T` · `r/Box[T]{v:T}` | `--check` keeps what `T` is in each call and in each value ([GENERICS.md](GENERICS.md)). |
 | JSON | `json_read(text,Note)` | `Result[Note,S]`: a value of that type, or what is wrong and where ([JSON.md](JSON.md)). |
 | closure | `\|x\|x+1` · `\|a,b\|{…}` | A value; call it as `g(value)`. Its type is `Fn(I,S)>B`: what it takes, and what it gives ([below](#what-a-function-takes-and-gives-fnib)). |
-| List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | `[1,2,3]`, `get(xs, i)`, `get_or(xs, i, other)`, `map_new()`/`map_set`/`map_get`/`map_or`/`keys`, `tensor([...])`/`tensor_get`. `get_or(xs, i, other)` gives `other` when `i` is not in the list. `map_set` gives a map; the map that was passed in stays as it was. `keys(m)` walks the names. There is no `map_del`. |
+| List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | `[1,2,3]`, `get(xs, i)`, `get_or(xs, i, other)`, `map_new()`/`map_set`/`map_at`/`map_get`/`map_or`/`map_del`/`keys`, `tensor([...])`/`tensor_get`. `get_or(xs, i, other)` gives `other` when `i` is not in the list. `map_set` gives a map; the map that was passed in stays as it was. `keys(m)` walks the names. |
 | Epistemic | `V[T]` · `Inf[T]` · `Tn[T]` | Verified, Inferred, Tainted. A verifier returns `V[S,use]` (`use` is `path`, `sql`, `shell`, `program`, `html` or `url`). |
 | debug print | `dbg(x)` | Writes the file, the line, the expression and the value to standard error, and gives `x`. Needs `/io`. |
 
@@ -526,6 +526,38 @@ f/main()>U/io{
 2
 ```
 
+A map is read in three ways, by what is wanted when the key is not there:
+
+| Call | The key is there | The key is not there |
+|---|---|---|
+| `map_at(m,k)` | the value | the program stops with `E515` and names the key |
+| `map_or(m,k,other)` | the value | `other` |
+| `map_get(m,k)` | `Some(value)` | `None` |
+
+`map_at` and `map_or` read JSON and records too. `map_del(m,k)` gives the map without that key, in the order the others had, and the same map when the key is not there. The map that was passed in keeps it.
+
+```lyn
+m/without
+f/main()>U/io{
+  m:=map_set(map_set(map_set(map_new(),"Ana",30),"Zoë",41),"Bob",25)
+  n:=map_del(m,"Zoë")
+  print(m)
+  print(n)
+  print(map_del(n,"Zoë"))
+  print([map_at(m,"Zoë"),map_or(n,"Zoë",0)])
+  print(map_get(n,"Zoë"))
+}
+```
+```text
+{Ana:30,Zoë:41,Bob:25}
+{Ana:30,Bob:25}
+{Ana:30,Bob:25}
+[41, 0]
+None
+```
+
+`map_del` of a key that is not the last one copies the names and the values that stay, so taking many keys out of a large map one by one costs as many copies. To leave out many, build the map that stays.
+
 ## Epistemic types: `V`, `Inf` and `Tn`
 
 ```lyn
@@ -567,4 +599,4 @@ lyn: E504: fuel exhausted (in fn fuel.spin) at /tmp/syn1189/fuel.lyn:2
 
 The calls were `cap(-1)` with `@pre{n>=0}`, `cap(4)` with `@post{ret<=3}`, and `spin(20)` with `@fuel{3}`.
 
-`map_set` leaves the map it was given. `map_get` of the old map printed `Some(0)`, of the new map `Some(1)`, and `map_or` of a missing key printed `9`. There is no `map_del`. `--check` of a call to it ended with `E300: there is no function`.
+`map_set` leaves the map it was given. `map_get` of the old map printed `Some(0)`, of the new map `Some(1)`, and `map_or` of a missing key printed `9`.

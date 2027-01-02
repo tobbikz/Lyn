@@ -809,9 +809,19 @@ j_toodeep: .string "E324: %s: there is too much inside of something else: the li
 /* map_or(m, key, other): the value under key, or other. For maps, records and JSON */
 	.globl	h_map_or
 h_map_or:
-	subq	$88, %rsp
+	subq	$104, %rsp
 	movl	$3, %edi
+	call	sp_need				/* each has its own: --check reads there how many it takes */
+	movl	$0, 88(%rsp)
+	jmp	1f
+/* map_at(m, key): the same, and an error when there is none */
+	.globl	h_map_at
+h_map_at:
+	subq	$104, %rsp
+	movl	$2, %edi
 	call	sp_need
+	movl	$1, 88(%rsp)
+1:
 	xorl	%edi, %edi
 	movq	%rsp, %rdx
 	call	sp_eval
@@ -897,13 +907,18 @@ h_map_or:
 	movups	%xmm0, (%r15)
 	movups	%xmm1, 16(%r15)
 	movq	%rax, 32(%r15)
-	addq	$88, %rsp
+	addq	$104, %rsp
 	ret
 .Lmo_other:
+	cmpl	$0, 88(%rsp)
+	je	1f
+	movq	56(%rsp), %rsi
+	jmp	no_name
+1:
 	movl	$2, %edi
 	movq	%r15, %rdx
 	call	sp_eval
-	addq	$88, %rsp
+	addq	$104, %rsp
 	ret
 
 /* defer?(e): does e? hand what e is up? (src/front/x86_64/defer.S) */

@@ -1491,6 +1491,8 @@ tx_tab:
 	TX	sql_ask, 2, 40
 	TX	pg_ask, 2, 40
 	TX	map_or, 0, 0
+	TX	map_at, 0, 0
+	TX	map_del, 0, 0
 	TX	keys, 5, 0
 	TX	json_ok, 3, 0
 	TX	json_read, 0, 0
