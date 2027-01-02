@@ -44,4 +44,4 @@ lyn: E504: fuel exhausted (in fn error_fuel.spin) at examples/error_fuel.lyn:6
 lyn: E340: `read_file` takes a path, and here it gets what `infer` guesses in error_unverified_taint.main at examples/error_unverified_taint.lyn:4: a function that looks at it first, and whose head says >V[S,path], can let it in (in fn error_unverified_taint.main) at examples/error_unverified_taint.lyn:4
 ```
 
-The language server is #725. Packages are #839 and the manifest is #714. This page does not open a second one of those.
+The language server (`lyn lsp`) is #725. Packages are #839 and the manifest is #714. This page does not open a second one of those.

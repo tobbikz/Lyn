@@ -1,0 +1,286 @@
+// expect: ok
+// limit: 30
+// #725: lyn lsp speaks LSP over stdio: it publishes the mistakes of --check on the right line, and textDocument/definition finds a function in the same project.
+m/lsp_test
+i/proc
+i/sys
+
+f/send(fd:I,s:S)>B/io{
+  ^proc.write(fd,str_join(["Content-Length: ",str_int(str_len(s)),"\r\n\r\n",s],""))
+}
+f/content_length(head:S)>I{
+  low:=str_lower(head)
+  k:=str_find(low,"content-length:")
+  ?k<0{^0-1}
+  rest:=str_slice(low,k+15,str_len(low))
+  line:=get(str_split(rest,"\r\n"),0)
+  ^sys.int_or(str_trim(line),0-1)
+}
+/// the next message of fd: [body, what is left of the input, "ok" | "end" | "timeout"]
+f/next(fd:I,buf:I,carry:S,ms:I)>L[S]/io,ffi{
+  c:=carry
+  deadline:=now_ms()+ms
+  @true{
+    at:=str_find(c,"\r\n\r\n")
+    ?at>=0{
+      clen:=content_length(str_slice(c,0,at))
+      ?clen>=0 and str_len(c)>=at+4+clen{
+        body:=str_slice(c,at+4,at+4+clen)
+        rest:=str_slice(c,at+4+clen,str_len(c))
+        ^[body,rest,"ok"]
+      }
+    }
+    left:=deadline-now_ms()
+    ?left<=0{^["",c,"timeout"]}
+    ready:=proc.ready([fd],left)
+    ?len(ready)==0{^["",c,"timeout"]}
+    n:=proc.read(fd,buf,65536)
+    ?n<=0{^["",c,"end"]}
+    _z:=ffi_put(buf,n,1,0)
+    c=str_concat(c,ffi_str(buf))
+  }
+  ^["",c,"end"]
+}
+/// read one frame and stop with a clear message when it is not there: [body, what is left]
+f/take(fd:I,buf:I,carry:S)>L[S]/io,ffi{
+  r:=next(fd,buf,carry,15000)
+  ?get(r,2)!="ok"{
+    print(str_join(["FAIL no message: ",get(r,2)],""))
+    exit(1)
+  }
+  ^[get(r,0),get(r,1)]
+}
+f/result_line(res:Json)>I{
+  ?json_stringify(res)=="null"{^0-1}
+  rng:=map_or(res,"range",json_parse("{}"))
+  st:=map_or(rng,"start",json_parse("{}"))
+  ^map_or(st,"line",0-1)
+}
+f/result_char(res:Json)>I{
+  ?json_stringify(res)=="null"{^0-1}
+  rng:=map_or(res,"range",json_parse("{}"))
+  st:=map_or(rng,"start",json_parse("{}"))
+  ^map_or(st,"character",0-1)
+}
+f/first_line(diags:Json)>I{
+  ?len(diags)==0{^0-1}
+  d:=get(diags,0)
+  rng:=map_or(d,"range",json_parse("{}"))
+  st:=map_or(rng,"start",json_parse("{}"))
+  ^map_or(st,"line",0-1)
+}
+f/first_char(diags:Json)>I{
+  ?len(diags)==0{^0-1}
+  d:=get(diags,0)
+  rng:=map_or(d,"range",json_parse("{}"))
+  st:=map_or(rng,"start",json_parse("{}"))
+  ^map_or(st,"character",0-1)
+}
+f/first_msg(diags:Json)>S{
+  ?len(diags)==0{^""}
+  ^map_or(get(diags,0),"message","")
+}
+f/say(ok:B,what:S,bad:I)>I/io{
+  ?ok==false{print(str_concat("FAIL ",what))}
+  ?ok==false{^1}
+  ^bad
+}
+
+f/main()>U/io,fs,ffi{
+  me:=sys.full("/proc/self/exe")
+  base:=sys.own_tmp("lyn_lsp")
+  d:=sys.join(base,str_int(sys.pid()))
+  _made:=sys.mkdirs(d)
+  _made=sys.mkdirs(sys.join(d,"src"))
+  helper_text:=str_join([
+    "m/helper",
+    ".f/greet(name:S)>S{",
+    "  ^str_concat(\"hi \",name)",
+    "}",
+    ""
+  ],"\n")
+  main_text:=str_join([
+    "m/main",
+    "i/helper",
+    "f/main()>U/io{",
+    "  print(helper.greet(\"Ana\"))",
+    "  print(nope)",
+    "}",
+    ""
+  ],"\n")
+  fixed_text:=str_join([
+    "m/main",
+    "i/helper",
+    "f/main()>U/io{",
+    "  print(helper.greet(\"Ana\"))",
+    "}",
+    ""
+  ],"\n")
+  easy_text:=str_join([
+    "fn twice(x) {",
+    "    return x * 2",
+    "}",
+    "print(twice(21))",
+    ""
+  ],"\n")
+  uni_text:=str_join([
+    "m/uni",
+    "f/twice(x:I)>I{^x*2}",
+    "f/main()>U/io{",
+    "  s:=str_concat(\"😀\",nope)",
+    "  print(twice(2))",
+    "}",
+    ""
+  ],"\n")
+  helper_path:=sys.join(d,"src/helper.lyn")
+  main_path:=sys.join(d,"main.lyn")
+  easy_path:=sys.join(d,"easy.lyn")
+  uni_path:=sys.join(d,"año.lyn")
+  _w:=write_file(helper_path,helper_text)
+  _w=write_file(main_path,main_text)
+  _w=write_file(easy_path,easy_text)
+  _w=write_file(uni_path,uni_text)
+  uri_helper:=str_concat("file://",helper_path)
+  uri_main:=str_concat("file://",main_path)
+  uri_easy:=str_concat("file://",easy_path)
+  uri_uni:=str_join(["file://",d,"/a%C3%B1o.lyn"],"")
+
+  p:=proc.start([me,"lsp"],[],0)
+  ?get(p,0)<=0 or get(p,2)<0{
+    print("FAIL lsp did not start")
+    exit(1)
+  }
+  to_fd:=get(p,1)
+  from_fd:=get(p,2)
+  pid:=get(p,0)
+  buf:=ffi_mem(65537)
+  carry:=""
+  bad:=0
+
+  ok:=send(to_fd,"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"processId\":null,\"rootUri\":null,\"capabilities\":{}}}")
+  bad=say(ok,"initialize write",bad)
+  r:=take(from_fd,buf,carry)
+  carry=get(r,1)
+  init:=json_parse(get(r,0))
+  bad=say(map_or(init,"id",0)==1,"initialize id",bad)
+  caps:=map_or(map_or(init,"result",json_parse("{}")),"capabilities",json_parse("{}"))
+  bad=say(str_int(map_or(caps,"textDocumentSync",0))=="1","textDocumentSync",bad)
+  bad=say(map_or(caps,"definitionProvider",false)==true,"definitionProvider",bad)
+  bad=say(map_or(caps,"positionEncoding","")=="utf-16","positionEncoding",bad)
+
+  ok=send(to_fd,"{\"jsonrpc\":\"2.0\",\"method\":\"initialized\",\"params\":{}}")
+  open_main:=str_join(["{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":",json_stringify(uri_main),",\"languageId\":\"lyn\",\"version\":1,\"text\":",json_stringify(main_text),"}}}"],"")
+  ok=send(to_fd,open_main)
+  bad=say(ok,"didOpen write",bad)
+  r=take(from_fd,buf,carry)
+  carry=get(r,1)
+  pub:=json_parse(get(r,0))
+  bad=say(map_or(pub,"method","")=="textDocument/publishDiagnostics","publishDiagnostics",bad)
+  pparams:=map_or(pub,"params",json_parse("{}"))
+  bad=say(map_or(pparams,"uri","")==uri_main,"diagnostics uri",bad)
+  diags:=map_or(pparams,"diagnostics",json_parse("[]"))
+  bad=say(len(diags)==1,"one error",bad)
+  bad=say(first_line(diags)==4,"error line",bad)
+  bad=say(first_char(diags)==8,"error column",bad)
+  bad=say(str_contains(first_msg(diags),"nope"),"error message names nope",bad)
+
+  change_main:=str_join(["{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":",json_stringify(uri_main),",\"version\":2},\"contentChanges\":[{\"text\":",json_stringify(fixed_text),"}]}}"],"")
+  ok=send(to_fd,change_main)
+  bad=say(ok,"didChange write",bad)
+  r=take(from_fd,buf,carry)
+  carry=get(r,1)
+  pub_fixed:=json_parse(get(r,0))
+  pf:=map_or(pub_fixed,"params",json_parse("{}"))
+  df:=map_or(pf,"diagnostics",json_parse("[]"))
+  bad=say(map_or(pub_fixed,"method","")=="textDocument/publishDiagnostics","fixed publishDiagnostics",bad)
+  bad=say(map_or(pf,"uri","")==uri_main,"fixed diagnostics uri",bad)
+  bad=say(len(df)==0,"no error after didChange",bad)
+
+  def_main:=str_join(["{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":",json_stringify(uri_main),"},\"position\":{\"line\":3,\"character\":16}}}"],"")
+  ok=send(to_fd,def_main)
+  bad=say(ok,"definition write",bad)
+  r=take(from_fd,buf,carry)
+  carry=get(r,1)
+  dr:=json_parse(get(r,0))
+  bad=say(map_or(dr,"id",0)==2,"definition id",bad)
+  res:=map_or(dr,"result",None)
+  bad=say(json_stringify(res)!="null","definition found",bad)
+  bad=say(map_or(res,"uri","")==uri_helper,"definition uri",bad)
+  bad=say(result_line(res)==1,"definition line",bad)
+  bad=say(result_char(res)==3,"definition character",bad)
+
+  open_easy:=str_join(["{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":",json_stringify(uri_easy),",\"languageId\":\"lyn\",\"version\":1,\"text\":",json_stringify(easy_text),"}}}"],"")
+  ok=send(to_fd,open_easy)
+  bad=say(ok,"didOpen easy write",bad)
+  r=take(from_fd,buf,carry)
+  carry=get(r,1)
+  pub2:=json_parse(get(r,0))
+  p2:=map_or(pub2,"params",json_parse("{}"))
+  d2:=map_or(p2,"diagnostics",json_parse("[]"))
+  bad=say(map_or(p2,"uri","")==uri_easy,"easy diagnostics uri",bad)
+  bad=say(len(d2)==0,"easy has no errors",bad)
+
+  def_easy:=str_join(["{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":",json_stringify(uri_easy),"},\"position\":{\"line\":3,\"character\":8}}}"],"")
+  ok=send(to_fd,def_easy)
+  bad=say(ok,"easy definition write",bad)
+  r=take(from_fd,buf,carry)
+  carry=get(r,1)
+  er:=json_parse(get(r,0))
+  eres:=map_or(er,"result",None)
+  bad=say(json_stringify(eres)!="null","easy definition found",bad)
+  bad=say(map_or(eres,"uri","")==uri_easy,"easy definition uri",bad)
+  bad=say(result_line(eres)==0,"easy definition line",bad)
+  bad=say(result_char(eres)==3,"easy definition character",bad)
+
+  open_uni:=str_join(["{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":",json_stringify(uri_uni),",\"languageId\":\"lyn\",\"version\":1,\"text\":",json_stringify(uni_text),"}}}"],"")
+  ok=send(to_fd,open_uni)
+  bad=say(ok,"didOpen unicode write",bad)
+  r=take(from_fd,buf,carry)
+  carry=get(r,1)
+  pub3:=json_parse(get(r,0))
+  p3:=map_or(pub3,"params",json_parse("{}"))
+  d3:=map_or(p3,"diagnostics",json_parse("[]"))
+  bad=say(map_or(p3,"uri","")==uri_uni,"unicode uri kept",bad)
+  bad=say(len(d3)==1,"unicode one error",bad)
+  bad=say(first_line(d3)==3,"unicode error line",bad)
+  bad=say(first_char(d3)==21,"unicode error utf16 column",bad)
+
+  def_uni:=str_join(["{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":",json_stringify(uri_uni),"},\"position\":{\"line\":4,\"character\":10}}}"],"")
+  ok=send(to_fd,def_uni)
+  bad=say(ok,"unicode definition write",bad)
+  r=take(from_fd,buf,carry)
+  carry=get(r,1)
+  ur:=json_parse(get(r,0))
+  ures:=map_or(ur,"result",None)
+  bad=say(json_stringify(ures)!="null","unicode definition found",bad)
+  bad=say(map_or(ures,"uri","")==uri_uni,"unicode definition uri",bad)
+  bad=say(result_line(ures)==1,"unicode definition line",bad)
+  bad=say(result_char(ures)==2,"unicode definition character",bad)
+
+  close_uni:=str_join(["{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didClose\",\"params\":{\"textDocument\":{\"uri\":",json_stringify(uri_uni),"}}}"],"")
+  ok=send(to_fd,close_uni)
+  bad=say(ok,"didClose write",bad)
+  r=take(from_fd,buf,carry)
+  carry=get(r,1)
+  cl:=json_parse(get(r,0))
+  cp:=map_or(cl,"params",json_parse("{}"))
+  cd:=map_or(cp,"diagnostics",json_parse("[]"))
+  bad=say(map_or(cp,"uri","")==uri_uni and len(cd)==0,"didClose clears diagnostics",bad)
+
+  ok=send(to_fd,"{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"shutdown\",\"params\":null}")
+  bad=say(ok,"shutdown write",bad)
+  r=take(from_fd,buf,carry)
+  carry=get(r,1)
+  sd:=json_parse(get(r,0))
+  bad=say(map_or(sd,"id",0)==5 and json_stringify(map_or(sd,"result","x"))=="null","shutdown response",bad)
+  ok=send(to_fd,"{\"jsonrpc\":\"2.0\",\"method\":\"exit\",\"params\":null}")
+  _k:=proc.close(to_fd)
+  _k=proc.close(from_fd)
+  code:=proc.ended(pid)
+  bad=say(code==0,"exit code",bad)
+  _k=ffi_free(buf)
+  gone:=sys.remove_tree(d)
+  bad=say(gone,"temp folder removed",bad)
+  ?bad!=0{exit(1)}
+  print("ok")
+}
