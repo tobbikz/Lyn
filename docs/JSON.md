@@ -74,6 +74,6 @@ f/main()>U/io,fs,net{
 
 ## Without a type
 
-`json_parse(text)` gives any value: `map_or(v,"title","")` asks it for a field, and [MATCH.md](MATCH.md) opens it. A text that is no JSON gives `None`, as `null` does, so `json_ok(text)` goes first. It is for JSON whose form nobody knows before.
+`json_parse(text)` gives any value: `map_at(v,"title")` is a field (`v["title"]` in the easy form), and the program stops with `E515` when it is not there. `map_or(v,"title","")` gives another value then, and `map_get(v,"title")` gives `None`, or `Some(None)` when it is `null`. `get(v,0)` is the first of a list. And [MATCH.md](MATCH.md) opens it. A text that is no JSON gives `None`, as `null` does, so `json_ok(text)` goes first. It is for JSON whose form nobody knows before.
 
 `tests/dogfood/json_records.lyn` checks this page.

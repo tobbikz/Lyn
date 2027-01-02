@@ -12,7 +12,7 @@ f/pure()>L[S]{^[
   "str_len","txt_len","str_concat","join3","str_join","str_split","str_slice","txt_slice","txt_list","str_find","str_contains",
   "str_count","str_replace","str_trim","str_lower","str_upper","str_int","str_float","str_packed","str_chr","str_hex","len","get",
   "push","list_pop","list_set","list_slice","list_rev","list_sort","list_sum","list_map","list_filter","range","map_new","map_set",
-  "map_get","map_or","keys","or_else","abs","clamp","to_float","to_int","floor","ceil","sqrt","pow","ln","exp","sin","cos","tan",
+  "map_get","map_at","map_del","map_or","keys","or_else","abs","clamp","to_float","to_int","floor","ceil","sqrt","pow","ln","exp","sin","cos","tan",
   "asin","acos","atan","atan2","fma","wrapping_add","wrapping_sub","wrapping_mul","random_int","random_seed","now_ms","sleep_ms",
   "json_parse","json_read","json_ok","json_stringify","assert","args","env_get","taint","infer","assume","Ok","Err","Some","None"
 ]}
@@ -284,8 +284,8 @@ f/with_fx(text:S,more:L[S])>S{
     at:=str_find(cl,"(")
     ?(str_find(t,"f/")==0 or str_find(t,".f/")==0) and at>0{
       b:=body_brace(cl)
-      ?b>=0 and str_find(str_slice(cl,0,b),">")>=0{
-        gt:=str_find(cl,">")
+      gt:=source.gives_at(cl)
+      ?b>=0 and gt>=0 and gt<b{
         head:=str_slice(raw,gt+1,b)
         cut:=b
         ap:=str_find(head,"@")

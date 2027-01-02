@@ -1,0 +1,136 @@
+// expect: kept: 1 2 3 | a b c | 2 | 0.5 2.5 | true 3
+// expect: a closure changes it: [1, 3, 6] 6
+// expect: after a lot of garbage: 20000 of 20000, 400 of 400
+// expect: two modules with one name: 11 21 12 22 12
+// expect: --aot: 11 21 12 22 12
+// expect: refused: E311 E311 E315 E315 E315 E315 E315 E315 E315 E311 E310 E310
+// expect: as it is written: how how how
+// expect: while it runs: E312
+// expect: what is from outside stays so: E340 ok E340
+// expect: another module: E311
+// expect: the easy form: 1 2 [5,2] b true
+// expect: there and back: the same
+// expect: easy, refused: 4 of 4
+// limit: 60
+// #1203: v/name:I=0 stays from one call to the next. Nobody else sees it, who uses it says /state, and it has always its type.
+m/module_values
+i/proc
+i/sys
+v/seen:I=0
+v/names:L[S]=[]
+v/table:M[S,I]=map_new()
+v/half:F=0.5
+v/last:Option[I]=None
+v/total:I=0
+v/big:L[S]=[]
+v/words:M[S,S]=map_new()
+f/up()>I/state{
+  seen=seen+1
+  ^seen
+}
+f/note(s:S)>I/state{
+  names=push(names,s)
+  table=map_set(table,s,map_or(table,s,0)+1)
+  ^len(names)
+}
+/// what nobody holds any more, between one change and the next
+f/garbage(n:I)>I{
+  s:=0
+  %i~range(0,n){s=s+str_len(str_concat("garbage ",str_int(i)))}
+  ^s
+}
+f/fills()>S/state{
+  %i~range(0,20000){
+    big=push(big,str_concat("n",str_int(i)))
+    ?mod(i,50)==0{words=map_set(words,str_concat("k",str_int(i)),str_concat("v",str_int(i)))}
+  }
+  _n:=garbage(200000)
+  good:=0
+  %i~range(0,len(big)){?get(big,i)==str_concat("n",str_int(i)){good=good+1}}
+  well:=0
+  %k~keys(words){?map_at(words,k)==str_concat("v",str_slice(k,1,str_len(k))){well=well+1}}
+  ^str_join([str_int(good)," of ",str_int(len(big)),", ",str_int(well)," of ",str_int(len(keys(words)))],"")
+}
+f/run(line:L[S])>S/io{^get(proc.run(line,[],"",20000),1)}
+f/code(said:S)>S{
+  i:=str_find(said,": E")
+  ?i>=0{^str_slice(said,i+2,i+6)}
+  ?str_contains(said,"in one line: v/"){^"how"}
+  ?str_contains(said,"check ok"){^"ok"}
+  ^str_trim(said)
+}
+f/main()>U/io,fs,state{
+  kept:=[str_int(up()),str_int(up()),str_int(up())]
+  _a:=note("a")
+  _a=note("b")
+  _a=note("a")
+  names=list_set(names,2,"c")
+  was:=str_float(half)
+  half=half+2
+  none:=last
+  last=Some(3)
+  print(str_join(["kept: ",str_join(kept," ")," | ",str_join(names," ")," | ",str_int(map_at(table,"a"))," | ",was," ",str_float(half)," | ",json_stringify(none==None)," ",str_int(or_else(last,0))],""))
+  add:=|x|{
+    total=total+x
+    ^total
+  }
+  sums:=list_map([1,2,3],add)
+  print(str_join(["a closure changes it: [",str_join(list_map(sums,|n|str_int(n)),", "),"] ",str_int(total)],""))
+  print(str_concat("after a lot of garbage: ",fills()))
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("values",str_int(sys.pid())))
+  file:=sys.join(d,"two.lyn")
+  /// with what uses it before it and after it: --aot leaves out what nobody calls
+  write_file(sys.join(d,"one.lyn"),"m/one\n.f/up()>I/state{seen=seen+1 ^seen}\nf/alone()>I/state{^get}\nv/seen:I=10\nv/get:I=1\n.f/now()>I/state{^seen}\n")
+  write_file(file,"m/two\ni/one\nv/seen:I=20\nf/up()>I/state{\n  seen=seen+1\n  ^seen\n}\nf/main()>U/io{\n  a:=[one.up(),up(),one.up(),up(),one.now()]\n  print(str_join(list_map(a,|n|str_int(n)),\" \"))\n}\n")
+  print(str_concat("two modules with one name: ",str_trim(run([me,file]))))
+  exe:=sys.join(d,"two")
+  _s:=run([me,"--aot",file,"-o",exe])
+  print(str_concat("--aot: ",str_trim(run([exe]))))
+  says:=[]
+  file=sys.join(d,"e.lyn")
+  %x~["f/g()>I{^a}","f/g()>U{a=1}","f/g(a:I)>I{^a}","f/g()>U{a:=1}","f/g()>U{%a~[1]{}}","f/g()>L[I]{^list_map([1],|a|a)}","f/g()>I{#Some(1){Some(a)>{^a} _>{^1}}}","f/a()>I{^1}","v/a:I=2","v/b:I=a+1","v/b:I=\"x\"","f/g()>U/state{a=\"x\"}"]{
+    write_file(file,str_join(["m/e\nv/a:I=0\n",x,"\nf/main()>U/io{print(1)}\n"],""))
+    said:=code(run([me,"--check",file]))
+    /// a type that is another one is told by its name
+    ?str_find(said,"lyn: check: type: expected Int, got Str")==0{said="E310"}
+    says=push(says,said)
+  }
+  print(str_concat("refused: ",str_join(says," ")))
+  says=[]
+  %x~["v/b=0","v/b:I","v/b:I=\n0"]{
+    write_file(file,str_join(["m/e\n",x,"\nf/main()>U/io{print(1)}\n"],""))
+    says=push(says,code(run([me,"--check",file])))
+  }
+  print(str_concat("as it is written: ",str_join(says," ")))
+  write_file(file,"m/e\nv/a:I=0\nf/main()>U/io,state{a=json_parse(\"\\\"x\\\"\") print(a)}\n")
+  print(str_concat("while it runs: ",code(run([me,file]))))
+  says=[]
+  %x~["f/g(s:S)>U/state{a=s}\nf/main()>U/io,fs{go() g(read_file(\"x\")) go()}","f/g(s:S)>U/state{a=s}\nf/main()>U/io,fs{go() g(\"ls\") go()}","f/main()>U/io,net,state{a=http_get(\"x\") go()}"]{
+    write_file(file,str_join(["m/e\nv/a:S=\"ls\"\nf/go()>U/io,state{print(sh_eval(a))}\n",x,"\n"],""))
+    says=push(says,code(run([me,"--check",file])))
+  }
+  print(str_concat("what is from outside stays so: ",str_join(says," ")))
+  many:=["m/e"]
+  %i~range(0,4097){many=push(many,str_join(["v/a",str_int(i),":I=0"],""))}
+  write_file(file,str_join(push(many,"f/main()>U/io{}\n"),"\n"))
+  ?str_contains(run([me,"--check",file]),"line 4098: a program remembers up to 4096 values")==false{print("more than there is room for")}
+  write_file(file,"m/e\ni/one\nf/main()>U/io{print(one.seen)}\n")
+  print(str_concat("another module: ",code(run([me,"--check",file]))))
+  write_file(file,"global seen = 0\nglobal xs = [1, 2]\nglobal string title = \"\"\nglobal last = none\nfn up() {\n    seen += 1\n    last = seen\n    return seen\n}\nfn change() {\n    xs[0] = 5\n    title += \"b\"\n}\nchange()\nprint(\"the easy form: {up()} {up()} {xs} {title} {last != none}\")\n")
+  first:=run([me,file])
+  print(str_trim(first))
+  compact:=run([me,"compact",file])
+  write_file(file,compact)
+  again:=run([me,"easy",file])
+  write_file(file,again)
+  ?run([me,file])==first and str_contains(compact,"v/last:Option[I]=None") and str_contains(again,"global int seen = 0"){print("there and back: the same")}:{print(str_join([compact,again],"|"))}
+  right:=0
+  %x~[["fn f(n) { return n }\nprint(f(1))","line 2: E315: `n` is already what this module remembers, at line 1"],["let n = 3","line 2, column 5: `n` is what this module remembers"],["n = \"a\"","line 2, column 1: `n` is int, and here it gets string"],["fn f() pure { return n }\nprint(f())","`f` is pure, and it needs `state`"]]{
+    write_file(file,str_join(["global n = 0\n",get(x,0),"\n"],""))
+    said:=run([me,"--check",file])
+    ?str_contains(said,get(x,1)){right=right+1}:{print(said)}
+  }
+  print(str_join(["easy, refused: ",str_int(right)," of 4"],""))
+  _gone:=sys.remove_tree(d)
+}

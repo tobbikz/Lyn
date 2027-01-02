@@ -4,12 +4,15 @@ module maps
 fn main() {
     ages = {"Ana": 30, "Bob": 25}
     print(ages["Ana"])
-    print(or_else(ages["Zoe"], 0))
+    print(map_or(ages, "Zoe", 0))
+    print(map_get(ages, "Zoe") == none)
     ages["Bob"] = 26
     ages["Cara"] = 40
     print(len(ages))
     for who in ages {
         print(who, ages[who])
     }
+    without = map_del(ages, "Bob")
+    print(keys(without))
     print(keys(ages))
 }

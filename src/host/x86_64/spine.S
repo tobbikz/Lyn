@@ -7209,6 +7209,10 @@ sp_tab:
 	.quad	n_sql_ask, h_sql_ask
 	.quad	n_pg_ask, h_pg_ask
 	.quad	n_map_or, h_map_or
+	.quad	mv_get, h_v_get
+	.quad	mv_put, h_v_put
+	.quad	n_map_at, h_map_at
+	.quad	n_map_del, h_map_del
 	.quad	n_keys, h_keys
 	.quad	n_json_ok, h_json_ok
 	.quad	n_json_read, h_json_read
@@ -7281,6 +7285,14 @@ sp_tab:
 	.quad	n_mem_put_be, h_mem_put_be
 	.quad	n_mem_put_le, h_mem_put_le
 	.quad	n_str_packed, h_str_packed
+	.quad	n_bit_or, h_bit_or
+	.quad	n_bit_xor, h_bit_xor
+	.quad	n_bit_and, h_bit_and
+	.quad	n_shl, h_shl
+	.quad	n_shr, h_shr
+	.quad	n_shr0, h_shr0
+	.quad	n_mod, h_mod
+	.quad	n_bit_not, h_bit_not
 	.quad	n_str_chr, h_str_chr
 	.quad	n_txt_len, h_txt_len
 	.quad	n_sin, h_sin

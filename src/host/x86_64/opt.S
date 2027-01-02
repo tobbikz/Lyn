@@ -83,6 +83,7 @@
 						   12 the text HI, that is a long one */
 	.set	O_FTOI, 44			/* the Float A without what goes after its point */
 	.set	O_BITS, 45			/* the Float A, its bits */
+	.set	O_BIT, 46			/* A and B by CC: 0 or 1 xor 2 and 3 shl 4 shr 5 shr0 (with F_TRAP B may be no number of places)  6 what is left of A/B */
 	.set	O_SEL, 30			/* A when the comparison IM (in no list) is true, B otherwise */
 
 	.set	K_STRLEN, 9			/* as jit.S has them */
@@ -373,6 +374,8 @@ omk:
 	testl	$(F_TRAP|F_BE)<<16, %ebx
 	jne	5f
 	cmpb	$O_DIV, %bl			/* by something that is not 0 in the loop, but may be before it */
+	je	5f
+	cmpb	$O_BIT, %bl			/* a division, or places that are right only here */
 	je	5f
 	cmpb	$O_ELEM, %bl
 	je	5f
@@ -749,6 +752,222 @@ oimul:
 	movl	%r12d, %edx
 	call	omk
 9:	OUT
+
+/* edi and esi by edx, as O_BIT says it > eax */
+oibit:
+	IN
+	movl	%edi, %ebx
+	movl	%esi, %r12d
+	movl	%edx, %r15d
+	leaq	oV(%rip), %r9
+	cmpl	$2, %r15d
+	ja	1f
+	ISC	%rbx				/* or xor and: a number goes second */
+	jne	1f
+	xchgl	%ebx, %r12d
+1:	ISC	%r12
+	jne	.Lob_any
+	movq	IM(%r9,%r12), %rcx
+	cmpl	$3, %r15d
+	jb	2f
+	cmpl	$6, %r15d
+	je	.Lob_modc
+	cmpq	$63, %rcx			/* it says an error */
+	ja	.Lob_any
+	testq	%rcx, %rcx
+	je	.Lob_a
+2:	ISC	%rbx
+	jne	.Lob_c
+	movq	IM(%r9,%rbx), %rdi		/* both are known */
+	cmpl	$1, %r15d
+	jb	20f
+	je	21f
+	cmpl	$3, %r15d
+	jb	22f
+	je	23f
+	cmpl	$4, %r15d
+	je	24f
+	shrq	%cl, %rdi
+	jmp	25f
+20:	orq	%rcx, %rdi
+	jmp	25f
+21:	xorq	%rcx, %rdi
+	jmp	25f
+22:	andq	%rcx, %rdi
+	jmp	25f
+23:	shlq	%cl, %rdi
+	jmp	25f
+24:	sarq	%cl, %rdi
+25:	call	oconst
+	OUT
+.Lob_a:	movl	%ebx, %eax
+	OUT
+/* by the number rcx */
+.Lob_c:	testq	%rcx, %rcx
+	jne	3f
+	cmpl	$2, %r15d
+	jb	.Lob_a				/* or xor with nothing */
+	xorl	%edi, %edi
+	jmp	25b
+3:	cmpl	$2, %r15d
+	jne	.Lob_any
+	cmpq	$-1, %rcx
+	je	.Lob_a
+	leaq	1(%rcx), %rax			/* the lower ones: as what is left of a division by 2^n */
+	testq	%rax, %rcx
+	jne	.Lob_any
+	testq	%rcx, %rcx
+	js	.Lob_any
+	movslq	%ecx, %rdx
+	cmpq	%rcx, %rdx
+	jne	.Lob_any
+	movq	%rcx, %rax
+	movl	%ebx, %edi
+	call	oand
+	OUT
+/* what is left of a division by a number: x-x/c*c, that is known. Of c and -c it is the same */
+.Lob_modc:
+	MN	%rax
+	cmpq	%rax, %rcx
+	je	.Lob_any
+	movq	%rcx, %rdi
+	negq	%rcx
+	cmovns	%rcx, %rdi
+	testq	%rdi, %rdi
+	je	.Lob_any
+	cmpq	$1, %rdi
+	jne	4f
+	xorl	%edi, %edi
+	jmp	25b
+4:	call	oconst
+	movl	%eax, %r12d
+	movl	%ebx, %edi
+	movl	%eax, %esi
+	call	oidiv
+	movl	%eax, %edi
+	movl	%r12d, %esi
+	call	oimul
+	movl	%ebx, %edi
+	movl	%eax, %esi
+	call	oisub
+	OUT
+.Lob_any:
+	call	ofull
+	leaq	oV(%rip), %r9
+	movq	LO(%r9,%rbx), %r10		/* r10 r11 the first, r13 r14 the second: from, up to */
+	movq	HI(%r9,%rbx), %r11
+	movq	LO(%r9,%r12), %r13
+	movq	HI(%r9,%r12), %r14
+	movl	%r15d, %edi
+	shll	$24, %edi
+	orl	$O_BIT, %edi
+	cmpl	$2, %r15d
+	je	.Lob_and
+	jb	.Lob_or
+	cmpl	$6, %r15d
+	je	.Lob_mod
+	testq	%r13, %r13			/* how far is no question */
+	js	5f
+	cmpq	$63, %r14
+	jle	6f
+5:	orl	$F_TRAP<<16, %edi
+	jmp	.Lob_mk
+6:	cmpq	%r13, %r14
+	jne	7f
+	movl	%r13d, %ecx
+	cmpl	$4, %r15d
+	je	64f
+	ja	65f
+	movq	%r10, %rax			/* shl: when nothing is lost */
+	movq	%r11, %rdx
+	shlq	%cl, %rax
+	shlq	%cl, %rdx
+	movq	%rax, %rsi
+	sarq	%cl, %rsi
+	cmpq	%rsi, %r10
+	jne	.Lob_mk
+	movq	%rdx, %rsi
+	sarq	%cl, %rsi
+	cmpq	%rsi, %r11
+	jne	.Lob_mk
+	jmp	61f
+64:	sarq	%cl, %r10
+	sarq	%cl, %r11
+	movq	%r10, %rax
+	movq	%r11, %rdx
+	jmp	61f
+65:	testq	%r10, %r10
+	jns	64b
+	xorl	%eax, %eax
+	movq	$-1, %rdx
+	shrq	%cl, %rdx
+61:	movq	%rax, olo(%rip)
+	movq	%rdx, ohi(%rip)
+	jmp	.Lob_mk
+7:	testq	%r10, %r10			/* to the right, what is not below 0 does not grow */
+	js	.Lob_mk
+	cmpl	$3, %r15d
+	je	.Lob_mk
+	xorl	%eax, %eax
+	movq	%r11, %rdx
+	jmp	61b
+.Lob_and:					/* no more than one that is not below 0 */
+	movq	%r10, %rax
+	andq	%r13, %rax
+	js	.Lob_mk
+	xorl	%eax, %eax
+	MX	%rdx
+	testq	%r10, %r10
+	js	8f
+	movq	%r11, %rdx
+8:	testq	%r13, %r13
+	js	61b
+	cmpq	%rdx, %r14
+	cmovl	%r14, %rdx
+	jmp	61b
+.Lob_or:					/* none below 0: all the bits of the largest */
+	movq	%r10, %rax
+	orq	%r13, %rax
+	js	.Lob_mk
+	movq	%r11, %rdx
+	orq	%r14, %rdx
+	je	9f
+	bsrq	%rdx, %rcx
+	xorl	$63, %ecx
+	MX	%rdx
+	decl	%ecx
+	js	9f
+	shrq	%cl, %rdx
+9:	xorl	%eax, %eax
+	jmp	61b
+.Lob_mod:
+	orl	$F_TRAP<<16, %edi
+	testq	%r13, %r13
+	jle	.Lob_mod1
+	andl	$~(F_TRAP<<16), %edi
+.Lob_mod1:
+	movl	$1, ohard(%rip)
+	xorl	%ecx, %ecx			/* between 0 and the first one */
+	movq	%r10, %rax
+	testq	%rax, %rax
+	cmovg	%rcx, %rax
+	movq	%r11, %rdx
+	testq	%rdx, %rdx
+	cmovs	%rcx, %rdx
+	testq	%r13, %r13
+	jle	61b
+	decq	%r14				/* and below the second one */
+	cmpq	%r14, %rdx
+	cmovg	%r14, %rdx
+	negq	%r14
+	cmpq	%r14, %rax
+	cmovl	%r14, %rax
+	jmp	61b
+.Lob_mk:
+	movl	%ebx, %esi
+	movl	%r12d, %edx
+	call	omk
+	OUT
 
 oidiv:
 	IN
@@ -2370,6 +2589,8 @@ ocall:
 	je	.Loq_text
 	cmpl	$K_CODE, %eax
 	je	.Loq_text
+	cmpl	$0x80, %eax			/* K_BIT */
+	jae	.Loq_bit
 	cmpl	$4, %eax			/* len get, of a list that does not change */
 	je	691f
 	cmpl	$5, %eax
@@ -2430,6 +2651,36 @@ ocall:
 	movl	%r14d, %esi
 	movl	%r15d, %edx
 	call	oelem
+	jmp	9f
+.Loq_bit:
+	movl	$2, %r13d
+	cmpl	$0x87, %eax
+	jne	1f
+	decl	%r13d
+1:	cmpl	%r13d, 40(%rbx)
+	jne	ono
+2:	decl	%r13d
+	js	3f
+	movq	(%r14,%r13,8), %rdi
+	call	jt
+	cmpl	$1, %eax
+	jne	ono
+	jmp	2b
+3:	movq	(%r14), %rdi
+	call	oint
+	movl	%eax, %r13d
+	cmpl	$0x87, %r12d
+	jne	4f
+	movq	$-1, %rdi			/* not: xor with all of them */
+	call	oconst
+	movl	$1, %edx
+	jmp	5f
+4:	movq	8(%r14), %rdi
+	call	oint
+	leal	-0x80(%r12), %edx
+5:	movl	%r13d, %edi
+	movl	%eax, %esi
+	call	oibit
 	jmp	9f
 .Loq_text:					/* str_len str_packed, of a text */
 	movq	(%r14), %rdi
@@ -3095,10 +3346,13 @@ opurex:						/* an expression */
 	je	7f
 	call	opuref
 	jmp	9f
-7:	movq	24(%rbx), %rdi
+7:	cmpl	$0x80, 32(%r11)			/* K_BIT */
+	jae	71f
+	movq	24(%rbx), %rdi
 	call	ma_find
 	testq	%rax, %rax
 	je	9f
+71:
 	movl	$1, %eax
 9:	addq	$8, %rsp
 	popq	%r12
@@ -5878,6 +6132,8 @@ oplaces:
 	je	701f
 	cmpl	$O_AND, %ecx
 	je	701f
+	cmpl	$O_BIT, %ecx
+	je	701f
 	cmpl	$O_ADD, %ecx
 	jb	7b
 	cmpl	$O_FMA, %ecx
@@ -7188,7 +7444,7 @@ oe_t:	.long	.Loe_n-oe_t, .Loe_n-oe_t, .Loe_n-oe_t, .Loe_n-oe_t, .Loe_n-oe_t		/* 
 	.long	.Loe_f-oe_t, .Loe_f-oe_t, .Loe_f-oe_t, .Loe_f-oe_t, .Loe_itof-oe_t
 	.long	.Loe_divc-oe_t, .Loe_set-oe_t, .Loe_fma-oe_t, .Loe_load-oe_t, .Loe_store-oe_t
 	.long	.Loe_math-oe_t, .Loe_call-oe_t, .Loe_br-oe_t, .Loe_jmp-oe_t, .Loe_label-oe_t
-	.long	.Loe_ret-oe_t, .Loe_outs-oe_t, .Loe_n-oe_t, .Loe_n-oe_t, .Loe_and-oe_t, .Loe_tail-oe_t, .Loe_sel-oe_t, .Loe_next1-oe_t, .Loe_elem-oe_t, .Loe_bound-oe_t, .Loe_push-oe_t, .Loe_sum-oe_t, .Loe_more-oe_t, .Loe_same-oe_t, .Loe_div-oe_t, .Loe_div2-oe_t, .Loe_high-oe_t, .Loe_lea-oe_t, .Loe_code-oe_t, .Loe_app-oe_t, .Loe_ftoi-oe_t, .Loe_bits-oe_t
+	.long	.Loe_ret-oe_t, .Loe_outs-oe_t, .Loe_n-oe_t, .Loe_n-oe_t, .Loe_and-oe_t, .Loe_tail-oe_t, .Loe_sel-oe_t, .Loe_next1-oe_t, .Loe_elem-oe_t, .Loe_bound-oe_t, .Loe_push-oe_t, .Loe_sum-oe_t, .Loe_more-oe_t, .Loe_same-oe_t, .Loe_div-oe_t, .Loe_div2-oe_t, .Loe_high-oe_t, .Loe_lea-oe_t, .Loe_code-oe_t, .Loe_app-oe_t, .Loe_ftoi-oe_t, .Loe_bits-oe_t, .Loe_bit-oe_t
 	.text
 .Loe_out:
 	OUT	24
@@ -7268,7 +7524,15 @@ oe_t:	.long	.Loe_n-oe_t, .Loe_n-oe_t, .Loe_n-oe_t, .Loe_n-oe_t, .Loe_n-oe_t		/* 
 21:	cmpb	$O_AND, (%rbx)
 	jne	22f
 	movl	$4, %edi
-22:	movl	%r14d, %edx
+22:	cmpb	$O_BIT, (%rbx)
+	jne	221f
+	movl	$1, %edi			/* or xor and */
+	cmpb	$1, CC(%rbx)
+	jb	221f
+	movl	$6, %edi
+	je	221f
+	movl	$4, %edi
+221:	movl	%r14d, %edx
 	call	oimmop
 	jmp	5f
 3:	movl	%r13d, %eax
@@ -7289,7 +7553,15 @@ oe_t:	.long	.Loe_n-oe_t, .Loe_n-oe_t, .Loe_n-oe_t, .Loe_n-oe_t, .Loe_n-oe_t		/* 
 	movl	$0x23|W, %edi
 	cmpl	$O_AND, %ecx
 	je	33f
-	leaq	oops-4*O_ADD(%rip), %rdi
+	cmpl	$O_BIT, %ecx
+	jne	321f
+	cmpb	$1, CC(%rbx)
+	ja	33f
+	movl	$0x33|W, %edi
+	je	33f
+	movl	$0x0b|W, %edi
+	jmp	33f
+321:	leaq	oops-4*O_ADD(%rip), %rdi
 	movl	(%rdi,%rcx,4), %edi
 33:	call	oenc
 5:	testb	$F_TRAP, FL(%rbx)
@@ -7553,6 +7825,73 @@ oops:	.long	0x03|W, 0x2b|W, 0xaf|W|OF
 	movl	%r14d, %edi
 	movl	A(%rbx), %eax
 	call	oload
+	jmp	.Loe_put
+.Loe_bit:
+	movl	A(%rbx), %r12d
+	movl	B(%rbx), %r13d
+	cmpb	$2, CC(%rbx)
+	jbe	.Loe_two
+	cmpb	$6, CC(%rbx)
+	je	.Loe_mod
+	leaq	oV(%rip), %r9
+	movq	IM(%r9,%r13), %r15
+	cmpb	$O_CONST, (%r9,%r13)
+	jne	1f
+	testb	$F_TRAP, FL(%rbx)
+	jne	1f
+	movl	%r14d, %edi
+	movl	%r12d, %eax
+	call	oload
+	movl	%r15d, %edx
+	jmp	2f
+1:	movl	$RCX, %edi			/* how far in cl. The answer may go where it was: it is out of there now */
+	movl	%r13d, %eax
+	call	oload
+	testb	$F_TRAP, FL(%rbx)
+	je	11f
+	EM	0x48,0x83,0xf9,63
+	movl	$7, %edi
+	movl	$11, %esi
+	call	otrap
+11:	movl	%r14d, %edi
+	movl	%r12d, %eax
+	call	oload
+	movl	$-1, %edx
+2:	movl	$4, %edi			/* shl sar shr */
+	cmpb	$4, CC(%rbx)
+	jb	3f
+	movl	$7, %edi
+	je	3f
+	movl	$5, %edi
+3:	movl	%r14d, %esi
+	testl	%edx, %edx
+	js	4f
+	call	oshift
+	jmp	.Loe_put
+4:	movl	%esi, %edx
+	movl	%edi, %esi
+	movl	$0xd3|W, %edi
+	call	oenc
+	jmp	.Loe_put
+.Loe_mod:					/* rdx, that is nobody's */
+	movl	$RCX, %edi
+	movl	%r13d, %eax
+	call	oload
+	xorl	%edi, %edi
+	movl	%r12d, %eax
+	call	oload
+	testb	$F_TRAP, FL(%rbx)
+	je	1f
+	EM	0x48,0x85,0xc9
+	movl	$4, %edi
+	movl	$1, %esi
+	call	otrap
+	EM	0x31,0xd2			/* of x/-1 nothing is left: xor edx,edx; cmp rcx,-1; je */
+	EM	0x48,0x83,0xf9,0xff,0x74,21
+1:	EM	0x48,0x89,0xc2,0x48,0x09,0xca,0x48,0xc1,0xea,32,0x75,4,0xf7,0xf1,0xeb,5,0x48,0x99,0x48,0xf7,0xf9
+	movl	%r14d, %edi
+	movl	$RDX, %esi
+	call	omov
 	jmp	.Loe_put
 .Loe_div:
 	movl	$RCX, %edi
@@ -18134,6 +18473,9 @@ oends:
 	leaq	nat_toint_c(%rip), %rdi
 	cmpl	$9, %eax
 	je	2f
+	leaq	nat_shift_c(%rip), %rdi
+	cmpl	$11, %eax
+	je	2f
 	leaq	nat_null_c(%rip), %rdi
 	cmpb	$4, %al
 	jne	2f
@@ -18762,7 +19104,18 @@ orole:
 	cmpl	$3, (%r13)
 	je	231b
 	jmp	8f
-22:	movq	8(%rbx), %rdi
+22:	movq	16(%rbx), %rdi			/* s = f(s, e), and f makes it longer: here all of s would be copied each time (jgrow) */
+	call	jgbase
+	testl	%eax, %eax
+	js	221f
+	movq	8(%rbx), %rdi
+	call	jslot
+	movl	%eax, %esi
+	movq	oroot(%rip), %rdi
+	call	jgcycle
+	testl	%eax, %eax
+	jne	ono
+221:	movq	8(%rbx), %rdi
 	movl	$1, %esi
 	call	oroles
 2:	movq	16(%rbx), %rdi

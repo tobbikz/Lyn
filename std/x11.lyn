@@ -1,6 +1,7 @@
 m/x11
 i/keys
 i/num
+i/sys
 i/task
 
 /// The Linux screen, spoken to directly: Lyn writes the X11 protocol to the display's socket.
@@ -16,7 +17,9 @@ i/task
 ///   152 clipboard text  160 clipboard length  168 last event time  176 typed text buffer
 ///   184 typed pending  192 width  200 height  208 last pointer x  216 last pointer y
 ///   224 cursor font  232 current cursor  240 root x  248 root y  912 scale in percent
-///   256.. atoms, 8 bytes each
+///   256.. atoms, 8 bytes each  920 how many requests went  928 what the last answer is: 1 it was refused
+///   936 how often the screen draws (thousandths each second)  944 the window moved since then, or how long ago (ms)  952 what asks for it (RANDR)
+///   960 what draws the pointers (RENDER), -1 there is none  968 its kind of picture  976.. a pointer each kind, 0 not asked yet
 
 f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 /// for functions that return a C int
@@ -60,6 +63,7 @@ f/req(h:I,a:L)>I/io{
     o=o+get(a,i)
     i=i+2
   }
+  r=p(h,920,g(h,920)+1)
   ^send(h,b,o)
 }
 f/new_id(h:I)>I/io{
@@ -80,7 +84,7 @@ f/fill(h:I,ms:I)>I/io{
   r=p(h,80,n+k)
   ^k
 }
-/// take the first whole packet: events go to the queue, a reply is returned as new memory,
+/// take the first whole packet: events go to the queue, a reply is returned as new memory, with a byte more so that who reads a text can end it,
 /// -1 when no whole packet is there, 0 otherwise
 f/take(h:I)>I/io{
   b:=g(h,72)
@@ -93,7 +97,7 @@ f/take(h:I)>I/io{
   r:=0
   ?size>1048576-64{
     /// larger than the buffer: finish reading it straight into its own memory
-    out=ffi_mem(size)
+    out=ffi_mem(size+1)
     r=c("memcpy",[out,b,n])
     @n<size{
       r=c("read",[g(h,0),out+n,size-n])
@@ -104,8 +108,10 @@ f/take(h:I)>I/io{
     ^out
   }
   ?n<size{^0-1}
+  /// the last request was wrong: nobody has to wait for its answer
+  ?t==0 and u2(b,2)==g(h,920)-(g(h,920)/65536)*65536{r=p(h,928,1)}
   ?t==1{
-    out=ffi_mem(size)
+    out=ffi_mem(size+1)
     r=c("memcpy",[out,b,size])
   }
   ?t>1{
@@ -121,11 +127,12 @@ f/take(h:I)>I/io{
 }
 /// the reply to the request just sent; the caller frees it. 0 on error
 f/reply(h:I)>I/io{
-  r:=0
+  r:=p(h,928,0)
   tries:=0
   @tries<200{
     r=take(h)
     ?r>0{^r}
+    ?g(h,928)==1{^0}
     ?r==0-1{
       ?fill(h,50)<0{^0}
       tries=tries+1
@@ -210,19 +217,33 @@ f/atom_names()>L{^["WM_PROTOCOLS","WM_DELETE_WINDOW","_NET_WM_NAME","UTF8_STRING
 f/at(h:I,i:I)>I/io{^g(h,256+i*8)}
 
 f/atom(h:I,n:S)>I/io{
+  a:=named(h,16,n)
+  ?a==0{^0}
+  v:=i4(a,8)
+  _r:=ffi_free(a)
+  ^v
+}
+/// what the display has with that name. 0 nothing
+f/extra(h:I,n:S)>I/io{
+  a:=named(h,98,n)
+  ?a==0{^0}
+  v:=0
+  ?u1(a,8)==1{v=u1(a,9)}
+  _r:=ffi_free(a)
+  ^v
+}
+/// the answer to a question that is only a name
+f/named(h:I,what:I,n:S)>I/io{
   b:=g(h,64)
   k:=str_len(n)
   r:=c("memset",[b,0,k+16])
-  r=ffi_put(b,0,1,16)
+  r=ffi_put(b,0,1,what)
   r=ffi_put(b,2,2,2+pad(k)/4)
   r=ffi_put(b,4,2,k)
   r=c("memcpy",[b+8,n,k])
+  r=p(h,920,g(h,920)+1)
   r=send(h,b,8+pad(k))
-  a:=reply(h)
-  ?a==0{^0}
-  v:=i4(a,8)
-  r=ffi_free(a)
-  ^v
+  ^reply(h)
 }
 
 /// data in 8, 16 or 32 bit units; mode 0 replaces, 2 appends
@@ -274,7 +295,7 @@ f/load_keys(h:I)>I/io{
   num:=display_no(d)
   fd:=dial(num)
   ?fd<0{^0}
-  h:=ffi_mem(1024)
+  h:=ffi_mem(2048)
   r:=p(h,0,fd)
   r=p(h,64,ffi_mem(262144+64))
   r=p(h,72,ffi_mem(1048576+64))
@@ -353,27 +374,30 @@ f/load_keys(h:I)>I/io{
 .f/high(h:I)>I/io{^g(h,200)}
 /// 100, 125, 150... LYN_SCALE, or what the desktop says in Xft.dpi
 .f/scale(h:I)>I/io{^g(h,912)}
+/// what the desktop says for everybody (xrdb), "" nothing
+f/desk(h:I,key:S)>S/io{
+  r:=req(h,[1,20,1,0,2,6,4,g(h,24),4,23,4,31,4,0,4,65536])
+  a:=reply(h)
+  ?a==0{^""}
+  t:=""
+  ?u1(a,1)==8{
+    r=ffi_put(a,32+i4(a,16),1,0)
+    t=ffi_str(a+32)
+  }
+  r=ffi_free(a)
+  %x~str_split(t,"\n"){?str_find(x,str_concat(key,":"))==0{^str_trim(str_slice(x,str_len(key)+1,str_len(x)))}}
+  ^""
+}
+/// the same as a whole number, 0 when it is none
+f/desk_int(h:I,key:S)>I/io{
+  #num.int(get(str_split(desk(h,key),"."),0)){Some(n)>{^n} None>{^0}}
+}
 f/find_scale(h:I)>I/io{
   s:=env("LYN_SCALE")
   k:=0
   // one that is no number is as none
   #num.int(s){Some(n)>{k=n} None>{s=""}}
-  ?s==""{
-    r:=req(h,[1,20,1,0,2,6,4,g(h,24),4,23,4,31,4,0,4,65536])
-    a:=reply(h)
-    ?a!=0{
-      ?u1(a,1)==8{
-        r=ffi_put(a,32+i4(a,16),1,0)
-        t:=ffi_str(a+32)
-        i:=str_find(t,"Xft.dpi:")
-        ?i>=0{
-          t=str_trim(get(str_split(str_slice(t,i+8,str_len(t)),"\n"),0))
-          #num.int(get(str_split(t,"."),0)){Some(n)>{k=n*100/96} None>{k=0}}
-        }
-      }
-      r=ffi_free(a)
-    }
-  }
+  ?s==""{k=desk_int(h,"Xft.dpi")*100/96}
   ?k<75{^100}
   ?k>400{^400}
   ^((k+12)/25)*25
@@ -387,7 +411,9 @@ f/find_scale(h:I)>I/io{
 }
 
 /// rows y0..y1 of a w-wide image of 32-bit pixels
-.f/put(h:I,data:I,w:I,y0:I,y1:I)>I/io{
+.f/put(h:I,data:I,w:I,y0:I,y1:I)>I/io{^put_in(h,g(h,48),g(h,56),g(h,32),data,w,y0,y1)}
+/// the same to a place that is not the window
+f/put_in(h:I,to:I,gc:I,deep:I,data:I,w:I,y0:I,y1:I)>I/io{
   most:=(g(h,40)-64)/(w*4)
   ?most<1{^0}
   y:=y0
@@ -396,7 +422,7 @@ f/find_scale(h:I)>I/io{
   @y<y1{
     n=y1-y
     ?n>most{n=most}
-    r=req(h,[1,72,1,2,2,6+w*n,4,g(h,48),4,g(h,56),2,w,2,n,2,0,2,y,1,0,1,g(h,32),2,0])
+    r=req(h,[1,72,1,2,2,6+w*n,4,to,4,gc,2,w,2,n,2,0,2,y,1,0,1,deep,2,0])
     ?send(h,data+y*w*4,w*n*4)==0{^0}
     y=y+n
   }
@@ -730,6 +756,8 @@ f/event(h:I)>S/io{
   ?t==22{
     w:=u2(e,20)
     hh:=u2(e,22)
+    /// it may be on another screen now
+    r=p(h,944,0)
     ?w==g(h,192){?hh==g(h,200){^""}}
     r=p(h,192,w)
     r=p(h,200,hh)
@@ -757,9 +785,254 @@ f/tell(h:I,ty:I,a:I,b:I,d:I,x:I,y:I)>I/io{
 .f/fullscreen(h:I)>I/io{^tell(h,at(h,10),2,at(h,16),0,1,0)}
 .f/minimize(h:I)>I/io{^tell(h,at(h,13),3,0,0,0,0)}
 
-/// 0 arrow  1 text  2 hand  3 resize sideways  4 up-down  5 busy  6-9 corners, clockwise
-.f/cursor(h:I,kind:I)>I/io{
-  ?g(h,232)==kind{^0}
+/// ---- the screen ------------------------------------------------------------
+
+/// how many times each second the screen where the window is draws, in thousandths: 165003. 0 when the display does not say. It is asked when the window moved, and
+/// each 5 seconds: the person may change it
+.f/rate(h:I)>I/io{
+  now:=now_ms()
+  ?g(h,944)!=0 and now-g(h,944)<5000{^g(h,936)}
+  ?g(h,952)==0{
+    k:=extra(h,"RANDR")
+    ?k==0{k=0-1}
+    r:=p(h,952,k)
+    ?k>0{
+      r=req(h,[1,k,1,0,2,3,4,1,4,3])
+      a:=reply(h)
+      ?a==0{r=p(h,952,0-1)}:{r=ffi_free(a)}
+    }
+  }
+  v:=0
+  ?g(h,952)>0{v=ask_rate(h,g(h,952))}
+  r:=p(h,936,v)+p(h,944,now)
+  ^v
+}
+f/ask_rate(h:I,k:I)>I/io{
+  /// the middle of the window
+  x:=g(h,192)/2
+  y:=g(h,200)/2
+  r:=req(h,[1,40,1,0,2,4,4,g(h,48),4,g(h,24),2,x,2,y])
+  a:=reply(h)
+  ?a==0{^0}
+  x=s2(a,12)
+  y=s2(a,14)
+  r=ffi_free(a)
+  r=req(h,[1,k,1,25,2,2,4,g(h,24)])
+  a=reply(h)
+  ?a==0{^0}
+  at:=i4(a,12)
+  n:=u2(a,16)
+  modes:=a+32+n*4+u2(a,18)*4
+  many:=u2(a,20)
+  best:=0
+  here:=0
+  i:=0
+  @i<n and here==0{
+    r=req(h,[1,k,1,20,2,3,4,i4(a,32+i*4),4,at])
+    b:=reply(h)
+    ?b!=0{
+      mode:=i4(b,20)
+      v:=0
+      ?mode!=0{%j~range(0,many){?i4(modes,j*32)==mode{v=rate_of(modes+j*32)}}}
+      ?s2(b,12)<=x and x<s2(b,12)+u2(b,16) and s2(b,14)<=y and y<s2(b,14)+u2(b,18){here=v}
+      /// it is in none of them, as when it is minimized: the fastest
+      ?v>best{best=v}
+      r=ffi_free(b)
+    }
+    i=i+1
+  }
+  r=ffi_free(a)
+  ?here>0{^here}
+  ^best
+}
+/// from how many dots each second, and how many a picture has with those that are not seen
+f/rate_of(m:I)>I/io{
+  wide:=u2(m,16)
+  tall:=u2(m,24)
+  ?wide==0 or tall==0{^0}
+  clock:=mem_le(m,8,4)
+  how:=i4(m,28)
+  /// half of the lines each time, or each line twice
+  ?bit(how,16)==1{clock=clock*2}
+  ?bit(how,32)==1{tall=tall*2}
+  ^clock*1000/(wide*tall)
+}
+
+/// ---- the pointer -----------------------------------------------------------
+
+/// how the themes call each of them, the old name first
+f/called(kind:I)>L[S]{
+  ?kind==1{^["xterm","text","ibeam"]}
+  ?kind==2{^["hand2","pointer","pointing_hand","hand1"]}
+  ?kind==3{^["sb_h_double_arrow","ew-resize","col-resize","size_hor"]}
+  ?kind==4{^["sb_v_double_arrow","ns-resize","row-resize","size_ver"]}
+  ?kind==5{^["watch","wait"]}
+  ?kind==6{^["top_left_corner","nw-resize","size_fdiag"]}
+  ?kind==7{^["top_right_corner","ne-resize","size_bdiag"]}
+  ?kind==8{^["bottom_right_corner","se-resize","size_fdiag"]}
+  ?kind==9{^["bottom_left_corner","sw-resize","size_bdiag"]}
+  ^["left_ptr","default","arrow"]
+}
+/// where the themes are
+f/shelves()>L[S]/io{
+  own:=env("XCURSOR_PATH")
+  home:=env("HOME")
+  ?own==""{
+    more:=env("XDG_DATA_HOME")
+    ?more==""{more=str_concat(home,"/.local/share")}
+    ^[str_concat(more,"/icons"),str_concat(home,"/.icons"),"/usr/share/icons","/usr/share/pixmaps"]
+  }
+  out:=[]
+  %x~str_split(own,":"){
+    ?str_find(x,"~")==0{out=push(out,str_concat(home,str_slice(x,1,str_len(x))))}:{?x!=""{out=push(out,x)}}
+  }
+  ^out
+}
+/// a theme is a folder of a shelf, and not a way to another place
+f/inside(d:S,theme:Tn[S],more:S)>V[S,path]{
+  assert(str_find(theme,"/")<0)
+  ^str_join([d,theme,more],"/")
+}
+f/readable(way:V[S,path])>B/io{^ci("access",[way,4])==0 and sys.is_dir(way)==false}
+/// the file of a pointer in a theme, or in those that it says it is made from. "" none
+f/theme_file(dirs:L[S],theme:S,names:L[S],deep:I)>S/io{
+  ?theme=="" or theme==".." or str_contains(theme,"/") or deep>8{^""}
+  %n~names{%d~dirs{
+    way:=inside(d,theme,str_concat("cursors/",n))
+    ?readable(way){^way}
+  }}
+  %d~dirs{
+    way:=inside(d,theme,"index.theme")
+    a:=[]
+    ?readable(way){a=sys.all(way)}
+    ?len(a)==2{
+      said:=ffi_str(get(a,0))
+      _r:=ffi_free(get(a,0))
+      %x~str_split(said,"\n"){
+        line:=str_replace(x," ","")
+        ?str_find(line,"Inherits=")==0{
+          %t~str_split(str_replace(str_slice(line,9,str_len(line)),";",","),","){
+            got:=theme_file(dirs,str_trim(t),names,deep+1)
+            ?got!=""{^got}
+          }
+        }
+      }
+    }
+  }
+  ^""
+}
+/// the pictures of a file of Xcursor nearest to that size: [wide, high, x, y, ms, where its pixels are] each, more than one when it moves. [] when it is none. Its
+/// memory is not given back: they are ten
+f/pictures(path:S,size:I)>L[L[I]]/io{
+  out:=[]
+  a:=sys.all(path)
+  ?len(a)<2{^out}
+  b:=get(a,0)
+  n:=get(a,1)
+  ?n<16{^out}
+  ?i4(b,0)!=1920295768{^out}
+  from:=i4(b,4)
+  many:=i4(b,12)
+  ?from<16 or many<1 or many>10000 or from+many*12>n{^out}
+  best:=0
+  off:=1000000
+  %i~range(0,many){
+    o:=b+from+i*12
+    ?i4(o,0)==0-196606{
+      d:=i4(o,4)-size
+      ?d<0{d=0-d}
+      ?d<off{best=i4(o,4) off=d}
+    }
+  }
+  %i~range(0,many){
+    o:=b+from+i*12
+    at:=i4(o,8)
+    ?i4(o,0)==0-196606 and i4(o,4)==best and at>=0 and at+36<=n{
+      q:=b+at
+      w:=i4(q,16)
+      hh:=i4(q,20)
+      ?w>0 and hh>0 and w<=1024 and hh<=1024{?at+36+w*hh*4<=n{out=push(out,[w,hh,i4(q,24),i4(q,28),i4(q,32),q+36])}}
+    }
+  }
+  ^out
+}
+/// the pictures of a pointer as the desktop has it: XCURSOR_THEME and XCURSOR_SIZE, or else what is given here. [] when no theme has it
+.f/pointer(kind:I,theme:S,size:I)>L[L[I]]/io{
+  t:=env("XCURSOR_THEME")
+  ?t==""{t=theme}
+  n:=num.int_or(env("XCURSOR_SIZE"),0)
+  ?n<1{n=size}
+  ?n<1{n=24}
+  dirs:=shelves()
+  file:=""
+  ?t!=""{file=theme_file(dirs,t,called(kind),0)}
+  ?file==""{file=theme_file(dirs,"default",called(kind),0)}
+  ?file==""{^[]}
+  ^pictures(file,n)
+}
+/// how pictures with transparent parts are said to the display: 0 it does not take them
+f/see_through(h:I,k:I)>I/io{
+  r:=req(h,[1,k,1,0,2,3,4,0,4,11])
+  a:=reply(h)
+  ?a==0{^0}
+  minor:=i4(a,12)
+  r=ffi_free(a)
+  /// 0.5 has pointers, 0.8 those that move
+  ?minor<8{^0}
+  r=req(h,[1,k,1,1,2,1])
+  a=reply(h)
+  ?a==0{^0}
+  out:=0
+  %i~range(0,i4(a,8)){
+    o:=a+32+i*28
+    ?u1(o,4)==1 and u1(o,5)==32 and u2(o,8)==16 and u2(o,12)==8 and u2(o,16)==0 and u2(o,20)==24 and u2(o,22)==255 and out==0{out=i4(o,0)}
+  }
+  r=ffi_free(a)
+  ^out
+}
+/// the pointer of the theme, made in the display. 0 when there is none, or the display cannot
+f/themed(h:I,kind:I)>I/io{
+  ?g(h,960)==0{
+    k:=extra(h,"RENDER")
+    fmt:=0
+    ?k>0{fmt=see_through(h,k)}
+    ?fmt==0{k=0-1}
+    r:=p(h,960,k)+p(h,968,fmt)
+  }
+  ?g(h,960)<0{^0}
+  k:=g(h,960)
+  size:=desk_int(h,"Xcursor.size")
+  ?size<1{size=desk_int(h,"Xft.dpi")*16/72}
+  all:=pointer(kind,desk(h,"Xcursor.theme"),size)
+  made:=[]
+  r:=0
+  %x~all{
+    w:=get(x,0)
+    hh:=get(x,1)
+    pix:=new_id(h)
+    gc:=new_id(h)
+    pic:=new_id(h)
+    cur:=new_id(h)
+    r=req(h,[1,53,1,32,2,4,4,pix,4,g(h,24),2,w,2,hh])
+    r=req(h,[1,55,1,0,2,4,4,gc,4,pix,4,0])
+    r=put_in(h,pix,gc,32,get(x,5),w,0,hh)
+    r=req(h,[1,k,1,4,2,5,4,pic,4,pix,4,g(h,968),4,0])
+    r=req(h,[1,k,1,27,2,4,4,cur,4,pic,2,get(x,2),2,get(x,3)])
+    r=req(h,[1,k,1,7,2,2,4,pic])
+    r=req(h,[1,60,1,0,2,2,4,gc])
+    r=req(h,[1,54,1,0,2,2,4,pix])
+    made=push(push(push(push(made,4),cur),4),get(x,4))
+  }
+  ?len(made)==0{^0}
+  ?len(made)==4{^get(made,1)}
+  cur:=new_id(h)
+  a:=[1,k,1,31,2,2+len(made)/2,4,cur]
+  %x~made{a=push(a,x)}
+  r=req(h,a)
+  ^cur
+}
+/// the one of the font that every display has: when there is no theme
+f/plain(h:I,kind:I)>I/io{
   r:=0
   ?g(h,224)==0{
     f:=new_id(h)
@@ -769,7 +1042,17 @@ f/tell(h:I,ty:I,a:I,b:I,d:I,x:I,y:I)>I/io{
   gl:=get([68,152,60,108,116,150,134,136,14,12],kind)
   k:=new_id(h)
   r=req(h,[1,94,1,0,2,8,4,k,4,g(h,224),4,g(h,224),2,gl,2,gl+1,2,0,2,0,2,0,2,65535,2,65535,2,65535])
-  r=req(h,[1,2,1,0,2,4,4,g(h,48),4,16384,4,k])
-  r=req(h,[1,95,1,0,2,2,4,k])
-  ^p(h,232,kind)
+  ^k
+}
+/// 0 arrow  1 text  2 hand  3 resize sideways  4 up-down  5 busy  6-9 corners, clockwise
+.f/cursor(h:I,kind:I)>I/io{
+  ?g(h,232)==kind+1{^0}
+  k:=g(h,976+kind*8)
+  ?k==0{
+    k=themed(h,kind)
+    ?k==0{k=plain(h,kind)}
+    r0:=p(h,976+kind*8,k)
+  }
+  r:=req(h,[1,2,1,0,2,4,4,g(h,48),4,16384,4,k])
+  ^p(h,232,kind+1)
 }

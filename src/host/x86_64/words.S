@@ -389,6 +389,15 @@ nat_cat:
 	call	wkit
 	jmp	6b
 
+/* a text that grows needs rdx bytes > rdx how many it gets: twice as many, or a quarter more when it is long, as the memory ends at 8 GB. rcx is lost */
+	.type	wroom, @function
+wroom:	movq	%rdx, %rcx
+	cmpq	$128<<20, %rdx
+	jb	1f
+	shrq	$2, %rcx
+1:	addq	%rcx, %rdx
+	ret
+
 /* s = str_concat(s, x): rdi the variable, rsi the value of x, that is not s */
 	.globl	nat_append
 	.type	nat_append, @function
@@ -441,8 +450,9 @@ nat_append:
 	movq	16(%rbx), %rdi
 	call	tlen
 	pushq	%rax
-	leaq	32(%rax,%r14), %rdi
-	addq	%rdi, %rdi
+	leaq	32(%rax,%r14), %rdx
+	call	wroom
+	movq	%rdx, %rdi
 	pushq	%rdi
 	call	gc_raw
 	movq	8(%rsp), %rdx
@@ -457,7 +467,8 @@ nat_append:
 	movq	$PKT, (%rbx)
 	movq	$0, 8(%rbx)
 	jmp	3b
-6:	leaq	(%rcx,%rcx), %rdx		/* twice as much room */
+6:	movq	%rcx, %rdx
+	call	wroom
 	movq	%rdx, %r12
 	movq	32(%rbx), %rsi
 	addq	$8, %rsi
@@ -547,7 +558,8 @@ nat_appl:
 	popq	%r12
 	popq	%rbx
 	ret
-2:	leaq	64(%rax,%rax), %rdx
+2:	leaq	32(%rax), %rdx
+	call	wroom
 	pushq	%rdx
 	movq	32(%rbx), %rsi
 	addq	$8, %rsi
@@ -1491,6 +1503,185 @@ nat_mapor:
 	leaq	n_map_or(%rip), %rsi
 	jmp	wkit
 
+/* map_at(m, k): the value at k, and an error when there is none. rdi where, rsi rdx values */
+	.globl	nat_mapat
+	.type	nat_mapat, @function
+nat_mapat:
+	movl	(%rsi), %eax
+	cmpl	$PKM, %eax
+	je	1f
+	cmpl	$12, %eax
+	jne	8f
+1:	cmpl	$2, (%rdx)
+	jne	8f
+	pushq	%rdi
+	pushq	%rdx
+	subq	$8, %rsp
+	leaq	w_nobody(%rip), %rcx
+	call	nat_mapor
+	addq	$8, %rsp
+	popq	%rdx
+	popq	%rdi
+	cmpl	$WNOBODY, (%rdi)
+	je	2f
+	ret
+2:	movq	16(%rdx), %rsi
+	.globl	no_name
+no_name:					/* rsi the name */
+	leaq	w_noname(%rip), %rdi
+	andq	$-16, %rsp
+	xorl	%eax, %eax
+	call	die
+8:	movq	%rdx, %rcx
+	movq	%rsi, %rdx
+	xorl	%r8d, %r8d
+	leaq	n_map_at(%rip), %rsi
+	jmp	wkit
+/* the same as a function */
+	.globl	h_map_del
+h_map_del:
+	subq	$88, %rsp
+	movl	$2, %edi
+	call	sp_need
+	xorl	%edi, %edi
+	movq	%rsp, %rdx
+	call	sp_eval
+	cmpl	$12, (%rsp)
+	leaq	w_m(%rip), %rsi
+	jne	sp_wrong
+	movl	$1, %edi
+	leaq	40(%rsp), %rdx
+	call	sp_eval
+	cmpl	$2, 40(%rsp)
+	leaq	w_s(%rip), %rsi
+	jne	sp_wrong
+	movq	%r15, %rdi
+	movq	%rsp, %rsi
+	leaq	40(%rsp), %rdx
+	call	nat_mapdel
+	addq	$88, %rsp
+	ret
+/* map_del(m, k): another map without k, and m when it is not there. rdi where, rsi rdx values */
+	.globl	nat_mapdel
+	.type	nat_mapdel, @function
+nat_mapdel:
+	cmpl	$12, (%rsi)
+	jne	8f
+	cmpl	$2, (%rdx)
+	jne	8f
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	pushq	%r14
+	pushq	%r15
+	pushq	%rbp
+	subq	$24, %rsp
+	movq	%rdi, (%rsp)
+	movq	%rsi, %r12
+	movq	16(%rsi), %rdi
+	movslq	32(%rsi), %r13			/* how many there are then */
+	movq	16(%rdx), %rsi
+	movl	%r13d, %edx
+	call	mfind
+	movq	%rax, %rbp			/* which one goes */
+	movq	16(%r12), %rbx
+	movq	24(%r12), %r12
+	testq	%rax, %rax
+	js	7f
+	decq	%r13
+	cmpq	%r13, %rbp			/* the last one: the same names and values, one less. Who puts another one there makes a copy, as it is not the last of them */
+	je	7f
+	movl	$8, %r14d
+1:	cmpq	%r13, %r14
+	jae	2f
+	addq	%r14, %r14
+	jmp	1b
+2:	call	mnew
+	leaq	(%r14,%r14,4), %rdi
+	shlq	$3, %rdi
+	call	aalloc
+	movq	%rax, 8(%rsp)
+	movq	%rax, %rdi			/* the values, those before it and those after it */
+	movq	%r12, %rsi
+	leaq	(%rbp,%rbp,4), %rcx
+	rep movsq
+	addq	$40, %rsi
+	movq	%r13, %rcx
+	subq	%rbp, %rcx
+	leaq	(%rcx,%rcx,4), %rcx
+	rep movsq
+	movq	%r15, %rdi			/* and the names */
+	movq	%rbx, %rsi
+	movq	%rbp, %rcx
+	rep movsq
+	addq	$8, %rsi
+	movq	%r13, %rcx
+	subq	%rbp, %rcx
+	rep movsq
+	movq	%rbx, %rdi
+	call	mhead
+	jne	5f
+	movq	-32(%rbx), %rax			/* what the old index knows */
+	leaq	(%rbx,%rax,8), %rsi
+	movq	-16(%rbx), %rbx
+3:	movq	(%rsi,%rbx,8), %rax
+	movl	%eax, %r8d
+	shrq	$32, %rax
+	je	4f
+	decq	%rax
+	cmpq	%rbp, %rax
+	je	4f
+	cmpq	%r13, %rax			/* of a map that has more */
+	ja	4f
+	cmpq	%rax, %rbp
+	sbbq	$0, %rax			/* those after it are one place nearer */
+	movq	%r15, %rdi
+	call	minsert
+4:	decq	%rbx
+	jns	3b
+	jmp	6f
+5:	xorl	%ebx, %ebx
+51:	cmpq	%r13, %rbx
+	jae	6f
+	movq	(%r15,%rbx,8), %rsi
+	call	mhash
+	movq	%r15, %rdi
+	movq	%rbx, %rax
+	call	minsert
+	incq	%rbx
+	jmp	51b
+6:	movq	%r15, %rbx
+	movq	8(%rsp), %r12
+7:	movq	(%rsp), %rdi
+	movq	$12, (%rdi)
+	movq	$0, 8(%rdi)
+	movq	%rbx, 16(%rdi)
+	movq	%r12, 24(%rdi)
+	movq	%r13, 32(%rdi)
+	addq	$24, %rsp
+	popq	%rbp
+	popq	%r15
+	popq	%r14
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
+8:	movq	%rdx, %rcx
+	movq	%rsi, %rdx
+	xorl	%r8d, %r8d
+	leaq	n_map_del(%rip), %rsi
+	jmp	wkit
+	.set	WNOBODY, 99
+	.section .rodata
+	.balign	16
+w_nobody: .quad	WNOBODY, 0, 0, 0, 0
+w_noname: .string "E515: the map has no `%s`: map_or gives another value then, and map_get None"
+w_m:	.string	"M"
+	.globl	n_map_at, n_map_del
+n_map_at: .string "map_at"
+n_map_del: .string "map_del"
+	.text
+
 /* map_get(m, k): rdi where, rsi rdx values */
 	.globl	nat_mapget
 	.type	nat_mapget, @function
@@ -1540,6 +1731,7 @@ wn_mset: .string "map_set"
 wn_mget: .string "map_get"
 	.balign	16
 w_mask:	.quad	-1, -1, 0, 0
+	.globl	w1tab
 w1tab:
 	.irp	h, 0, 16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240
 	.byte	\h, 0, \h+1, 0, \h+2, 0, \h+3, 0, \h+4, 0, \h+5, 0, \h+6, 0, \h+7, 0

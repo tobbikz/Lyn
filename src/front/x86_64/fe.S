@@ -4921,7 +4921,7 @@ compile_expr:
 	.text
 	.p2align 4
 	.type	parse_ty, @function
-	.globl	parse_ty
+	.globl	parse_ty, parse_ty0, ty_in
 	.pushsection .bss
 	.balign	4
 ty_in:	.skip	4				/* what the last type was a list of, 0 it was none */
@@ -6082,6 +6082,8 @@ parse_one_stmt:
 	movq	360(%rsp), %rax
 	subq	$0, %rax
 	jne	.L1180
+	movq	%rbx, %rdi
+	call	mv_stmt
 	movq	%rbx, %rax
 	movq	376(%rsp), %rbx
 	addq	$424, %rsp
@@ -7569,7 +7571,7 @@ compact_only_gate:
 	ret
 
 	.p2align 4
-/* rdi the text of a file > eax 1 when it is in the easy form (docs/EASY.md): its first line of code does not begin with m/ i/ f/ .f/ r/ or e/, as is() of
+/* rdi the text of a file > eax 1 when it is in the easy form (docs/EASY.md): its first line of code does not begin with m/ i/ f/ .f/ v/ r/ or e/, as is() of
  * std/from_easy.lyn says. rdi stays */
 	.globl	easy_is
 	.type	easy_is, @function
@@ -7681,7 +7683,7 @@ easy_in:
 	.size	easy_in, .-easy_in
 	.section	.rodata.str1.1
 ei_marks:
-	.string	"mifre"
+	.string	"mifrev"
 ei_tool:
 	.string	"\001tools/cmd/compact.lyn"
 ei_how:
@@ -7724,6 +7726,7 @@ parse_file_buf.isra.0:
 	call	words_all
 	call	compact_only_gate
 	call	surf_deep
+	call	mv_all				/* v/name:I=0: values.S */
 	movl	$0, tp(%rip)
 	leaq	.LC139(%rip), %rax
 	leaq	.LC140(%rip), %rdi
@@ -8214,6 +8217,7 @@ parse_file_buf.isra.0:
 	.p2align 4,,10
 	.p2align 3
 .Lsyn_go:					/* there was a mistake in this one */
+	call	syn_back
 	movl	32(%rsp), %edi
 	call	mist_line
 	movl	%eax, tp(%rip)

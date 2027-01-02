@@ -16,7 +16,7 @@ f/says(me:S,dir:S,what:S)>S/io,fs{
 /// each one: what is printed, and what has to be in what it says
 f/rows()>L[L[S]]{
   ^[
-    ["map_get(j(\"{\\\"a\\\":1}\"),\"a\")","E319: `map_get` takes M as argument 1, and here it gets a record"],["map_get(map_new(),j(\"5\"))","`map_get` takes S as argument 2"],["map_set(j(\"5\"),\"a\",1)","`map_set` takes M"],
+    ["map_get(j(\"{\\\"a\\\":1}\"),\"a\")","Some(1)"],["map_get(j(\"[1]\"),\"a\")","E319: `map_get` takes M or a record as argument 1, and here it gets L"],["map_get(map_new(),j(\"5\"))","`map_get` takes S as argument 2"],["map_set(j(\"5\"),\"a\",1)","`map_set` takes M"],
     ["list_map(j(\"5\"),one)","`list_map` takes L as argument 1"],["list_map([1],j(\"5\"))","takes a function as argument 2, and here it gets I"],["list_map([1],\"nope\")","E300: there is no function `nope`"],
     ["list_filter(j(\"\\\"a\\\"\"),one)","`list_filter` takes L as argument 1, and here it gets S"],["push(j(\"5\"),1)","`push` takes L as argument 1, and here it gets I"],["list_sort(j(\"[1]\"),0)","takes a list of S as argument 1"],
     ["j(j(\"5\"))","`json_parse` takes S"],["str_float(j(\"5\"))","`str_float` takes F"],["range(0,j(\"2.5\"))","`range` takes I as argument 2, and here it gets F"],["str_format(\"a\",j(\"[]\"))","`str_format` takes S or I as argument 2"],

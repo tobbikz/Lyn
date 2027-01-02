@@ -8,6 +8,7 @@ i/proc
 
 f/rows()>L[L[S]]{
   ^[
+    ["m","m/a\nv/a:I=0\nf/main()>U/io{a:=1 print(a)}\n"],
     ["c","x:=1 x=\"s\""],["c","x:=0 x=2.5"],["c","x:=1.0 n:=2 x=n"],["t","f/g(x:I)>I{x=\"s\" ^1}"],["c","x:=[1,\"a\"]"],
     ["m","m/a\ni/other\ni/two\nf/main()>U/io{\n}\n"],["m","m/a\ni/mine\nf/g()>S{^sys.why(\"a\")}\ni/sys\nf/main()>U/io{\n}\n"],
     ["c","nope()"],["c","estop_interrupt()"],["c","verify_gate(\"a\")"],["r","print([skill_register(\"a\",\"1\",\"c\"),skill_register(\"b\",\"1\",\"c\")])"],["c","x:=sys.nope()"],
@@ -24,11 +25,11 @@ f/rows()>L[L[S]]{
     ["c","print(read_file(\"a\"))"],["c","r:=reads()"],["c","x:=ffi_call(1,[])"],
     ["r","print(says(1))"],
     ["t","f/g(n:I)>I{?n>1{^1}}"],["c","x:=other.hidden()"],["t","f/ls(n:I)>I{^1}"],
-    ["c","print(half(9007199254740993))"],["r","print(half(json_parse(\"9007199254740993\")))"],
+    ["t","f/g(h:Fn[I,I])>I{^1}"],["c","print(list_map([1],|a|str_len(a)))"],["t","f/g(h:Fn(I)>I)>I{^h(\"a\")}"],["c","print(half(9007199254740993))"],["r","print(half(json_parse(\"9007199254740993\")))"],
     ["c","n:=2 print(n*1.5)"],["c","print(1/2*1.5)"],
     ["c","print(str_len(5))"],["c","h:=|x|x+1 print(h(\"a\"))"],["r","print(str_len(json_parse(\"5\")))"],
     ["c","print(\"a\"*2)"],["r","print(json_parse(\"[]\")*2)"],
-    ["c","?1{print(1)}"],["r","?json_parse(\"null\"){print(1)}"],["c","print(1<\"a\")"],["c","print([1]==1)"],["c","h:=|x|x print(h==h)"],["r","print(js([two])==js([two]))"],["r","a:=[] b:=[] %k~range(0,21000){a=[a] b=[b]} print(js(a)==js(b))"],["r","print(json_parse(\"[]\")<2)"],["r","%x~json_parse(\"5\"){print(x)}"],["r","h:=json_parse(\"5\") print(h(1))"],["r","x:=json_parse(\"5\") x=push(x,1) print(x)"],
+    ["c","?1{print(1)}"],["c","?not 0{print(1)}"],["r","?json_parse(\"null\"){print(1)}"],["c","print(1<\"a\")"],["c","print([1]==1)"],["c","h:=|x|x print(h==h)"],["r","print(js([two])==js([two]))"],["r","a:=[] b:=[] %k~range(0,21000){a=[a] b=[b]} print(js(a)==js(b))"],["r","print(json_parse(\"[]\")<2)"],["r","%x~json_parse(\"5\"){print(x)}"],["r","h:=json_parse(\"5\") print(h(1))"],["r","x:=json_parse(\"5\") x=push(x,1) print(x)"],
     ["r","a:=[] %k~range(0,21000){a=[a]} print(canon_eq(js(a),js(a)))"],
     ["t","f/g()>I/zapato{^1}"],["t","f/g()>I/fz{^1}"],
     ["m",opt("","#op(1){Some>{} _>{}}")],
@@ -135,7 +136,7 @@ f/main()>U/io,fs{
   }
   n:=0
   all:=0
-  %f~["front/x86_64/fe.S","front/x86_64/fe_surface.S","front/x86_64/defer.S","host/x86_64/text.S","host/x86_64/kits.S","host/x86_64/jit.S","host/x86_64/json.S","host/x86_64/spine.S","host/x86_64/words.S","front/x86_64/marks.S"]{
+  %f~["front/x86_64/fe.S","front/x86_64/fe_surface.S","front/x86_64/defer.S","host/x86_64/text.S","host/x86_64/kits.S","host/x86_64/jit.S","host/x86_64/json.S","host/x86_64/spine.S","host/x86_64/words.S","front/x86_64/marks.S","front/x86_64/values.S"]{
     %m~messages(str_concat("../../src/",f)){
       seen:=false
       all=all+1

@@ -149,7 +149,7 @@ f/lyn_address(host:Tn[S],path:Tn[S])>V[S,url]{
 ///     }
 ///   }))
 
-.f/events(f:Fn)>Reply{^Reply{status:200 kind:"text/event-stream" heads:["Cache-Control: no-store"] body:"" flow:[f]}}
+.f/events(f:Fn(I)>Json)>Reply{^Reply{status:200 kind:"text/event-stream" heads:["Cache-Control: no-store"] body:"" flow:[f]}}
 /// one event; name "" is one without a name. false: nobody hears it any more, or the server has to end, and then f has to come back
 .f/event(out:I,name:S,data:S)>B/io{
   ?http.one_line(name)==false{^false}
@@ -239,7 +239,7 @@ f/letters(s:S,plus:B)>Result[S,S]/io{
 
 /// way: "/", "/a/b", "/notes/:id" with any text between two /, "/files/*rest" with all that comes after. The first route that is right answers. A HEAD goes to the
 /// GET of the same way
-.f/on(method:S,way:S,f:Fn)>L{
+.f/on(method:S,way:S,f:Fn(Asked)>Json)>L{
   assert(str_find(way,"/")==0)
   ps:=str_split(str_slice(way,1,str_len(way)),"/")
   %i~range(0,len(ps)){assert(str_find(get(ps,i),"*")!=0 or i==len(ps)-1)}
@@ -1091,7 +1091,7 @@ f/next(s:I,all:I,on:L,sig:I)>I/io{
 ///   })
 /// What a route keeps in memory is of its process too, and the next question may go to another one. serve.metrics counts all of them, and serve.stop ends all. One that
 /// dies is begun again. most, of serve.limit, is for all of them together. In Windows it is one process, as run
-.f/run_cores(s:I,n:I,begin:Fn)>I/io,net{
+.f/run_cores(s:I,n:I,begin:Fn()>L)>I/io,net{
   ?n<1{n=task.cpus()}
   ?n==1 or g(s,168)<0{^run(s,begin())}
   /// 3: read and write. 33: of all of them, and of no file. New memory of the system is 0
@@ -1144,7 +1144,7 @@ f/together(s:I,at:I,own:I)>I/io{
   %i~range(0,g(s,248)){n=n+g(g(s,240)+i*4928,at)}
   ^n
 }
-f/begin_one(s:I,i:I,kids:I,w:I,sig:I,begin:Fn)>I/io,net{
+f/begin_one(s:I,i:I,kids:I,w:I,sig:I,begin:Fn()>L)>I/io,net{
   me:=ci("getpid",[])
   pid:=task.copy(||one_of(s,i,w,sig,me,begin))
   ?pid<0{
@@ -1154,7 +1154,7 @@ f/begin_one(s:I,i:I,kids:I,w:I,sig:I,begin:Fn)>I/io,net{
   ^mem_ints(kids,i*24,pid,now_ms())
 }
 /// what each one does
-f/one_of(s:I,i:I,w:I,sig:I,first:I,begin:Fn)>I/io,net{
+f/one_of(s:I,i:I,w:I,sig:I,first:I,begin:Fn()>L)>I/io,net{
   /// when the first one is gone this one ends too, after its answers
   _a:=ci("prctl",[1,15])
   ?ci("getppid",[])!=first{^0}
@@ -1182,7 +1182,7 @@ f/one_of(s:I,i:I,w:I,sig:I,first:I,begin:Fn)>I/io,net{
   ^run(s,on)
 }
 /// waits until one of them ends, or it is time to begin one again, or all have to end
-f/look_after(s:I,kids:I,w:I,sig:I,begin:Fn)>I/io,net{
+f/look_after(s:I,kids:I,w:I,sig:I,begin:Fn()>L)>I/io,net{
   ms:=0-1
   %i~range(0,g(s,248)){?g(kids,i*24)==0{
     left:=g(kids,i*24+8)-now_ms()

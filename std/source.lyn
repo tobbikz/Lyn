@@ -114,7 +114,8 @@ f/spaces(n:I)>S{
     ?letter(ch) and (i==0 or (letter(str_slice(code,i-1,i))==false and str_slice(code,i-1,i)!=".")){
       j:=i
       @j<n and (letter(str_slice(code,j,j+1)) or (str_slice(code,j,j+1)=="." and letter(str_slice(code,j+1,j+2)))){j=j+1}
-      ?str_slice(code,j,j+1)=="("{out=push(out,str_join([str_slice(code,i,j),str_join(parts(code,j),"\x1f")],"\t"))}
+      // Fn(I)>I is a type
+      ?str_slice(code,j,j+1)=="(" and str_slice(code,i,j)!="Fn"{out=push(out,str_join([str_slice(code,i,j),str_join(parts(code,j),"\x1f")],"\t"))}
       i=j
     }:{i=i+1}
   }
@@ -249,6 +250,15 @@ f/closing(code:S,k:I)>I{
     i=i+1
   }
   ^str_len(code)
+}
+/// the place of the > before what a function head says that it gives, or -1: f/a(g:Fn(I)>I)>S{ has two
+.f/gives_at(code:S)>I{
+  at:=str_find(code,"(")
+  ?at<0{^0-1}
+  i:=closing(code,at)+1
+  @str_slice(code,i,i+1)==" "{i=i+1}
+  ?str_slice(code,i,i+1)==">"{^i}
+  ^0-1
 }
 /// the place of the { of the body of a function head, past any @pre, @post or @fuel braces
 f/body_brace(cl:S)>I{
@@ -799,7 +809,7 @@ f/pub_names(text:S)>L[S]{
     t:=str_trim(raw)
     head:=0
     ?str_find(t,".f/")==0 or str_find(t,".r/")==0 or str_find(t,".e/")==0{head=3}
-    ?str_find(t,"f/")==0 or str_find(t,"r/")==0 or str_find(t,"e/")==0{head=2}
+    ?str_find(t,"f/")==0 or str_find(t,"r/")==0 or str_find(t,"e/")==0 or str_find(t,"v/")==0{head=2}
     ?head>0{
       rest:=str_slice(t,head,str_len(t))
       i:=0

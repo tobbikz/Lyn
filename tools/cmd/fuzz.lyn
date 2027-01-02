@@ -69,7 +69,7 @@ f/hurt(g:I,t:S,other:S)>S/io{
   }
   /// a word of the language
   ?o<=8{
-    x:=pick(g,["f/","r/","e/","m/","i/",".f/","%x~","%i~range(0,3){","?1==1{","}:{","@1==1{","^","#x{","Some(","None","Ok(","Err(e)>","|x|","||","&&","&"," and "," or ","not ","@pre{","@post{","@fuel{","defer ",">V[S,path]",":L[","M[S,","Tn[S]","Option[","Result[I,S]","[T]","T","/io","/fs","(x:I,","true","null","print(","get(","push(","list_map(","str_join(","json_read(","9223372036854775807","-9223372036854775808","1e999","0.0","1.","//","/// ","break","continue","fn ","match ","let ","for ","while ","struct ","module x\n","\"\"\"","{x}","\\{"])
+    x:=pick(g,["f/","r/","e/","v/","v/x:I=0\n","m/","i/",".f/","%x~","%i~range(0,3){","?1==1{","}:{","@1==1{","^","#x{","Some(","None","Ok(","Err(e)>","|x|","||","&&","&"," and "," or ","not ","@pre{","@post{","@fuel{","defer ",">V[S,path]",":L[","M[S,","Tn[S]","Option[","Result[I,S]","[T]","T","/io","/fs","(x:I,","true","null","print(","get(","push(","list_map(","str_join(","json_read(","9223372036854775807","-9223372036854775808","1e999","0.0","1.","//","/// ","break","continue","fn ","match ","let ","for ","while ","struct ","module x\n","\"\"\"","{x}","\\{"])
     ^str_join([str_slice(t,0,a),x,str_slice(t,a,n)],"")
   }
   /// the same many times

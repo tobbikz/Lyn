@@ -25,9 +25,10 @@ Every form of Lyn with one tested example. `tests/dogfood/syntax_reference.lyn` 
 | Result | `Result[T,E]` · `Ok(v)` · `Err(e)` | Open with `#`, `?` or `or_else`. |
 | any type | `f/id[T](x:T)>T` · `r/Box[T]{v:T}` | `--check` keeps what `T` is in each call and in each value ([GENERICS.md](GENERICS.md)). |
 | JSON | `json_read(text,Note)` | `Result[Note,S]`: a value of that type, or what is wrong and where ([JSON.md](JSON.md)). |
-| closure | `\|x\|x+1` · `\|a,b\|{…}` | A value; call it as `g(value)`. |
-| List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | `[1,2,3]`, `get(xs, i)`, `get_or(xs, i, other)`, `map_new()`/`map_set`/`map_get`/`map_or`/`keys`, `tensor([...])`/`tensor_get`. `get_or(xs, i, other)` gives `other` when `i` is not in the list. `map_set` gives a map; the map that was passed in stays as it was. `keys(m)` walks the names. There is no `map_del`. |
+| closure | `\|x\|x+1` · `\|a,b\|{…}` | A value; call it as `g(value)`. Its type is `Fn(I,S)>B`: what it takes, and what it gives ([below](#what-a-function-takes-and-gives-fnib)). |
+| List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | `[1,2,3]`, `get(xs, i)`, `get_or(xs, i, other)`, `map_new()`/`map_set`/`map_at`/`map_get`/`map_or`/`map_del`/`keys`, `tensor([...])`/`tensor_get`. `get_or(xs, i, other)` gives `other` when `i` is not in the list. `map_set` gives a map; the map that was passed in stays as it was. `keys(m)` walks the names. |
 | Epistemic | `V[T]` · `Inf[T]` · `Tn[T]` | Verified, Inferred, Tainted. A verifier returns `V[S,use]` (`use` is `path`, `sql`, `shell`, `program`, `html` or `url`). |
+| module value | `v/name:I=0` | It stays from one call to the next. Only its module uses it, with `/state` ([below](#what-a-module-remembers-v)). |
 | debug print | `dbg(x)` | Writes the file, the line, the expression and the value to standard error, and gives `x`. Needs `/io`. |
 
 ## Reading a file
@@ -152,6 +153,39 @@ f/main()>U/io{print("io")}
 io
 ```
 
+`/io`, `/fs` and `/net` go up: who calls a function with one of them has it too. `/ffi` and `/state` are of the function that does it, and who calls that one does not say them.
+
+## What a module remembers `v/`
+
+`v/name:I=0` is a value that stays from one call to the next. It has its type and its first value, in one line.
+
+```lyn
+m/remembers
+v/seen:I=0
+v/names:M[S,I]=map_new()
+.f/number(name:S)>I/state{
+  #map_get(names,name){Some(n)>{^n} None>{}}
+  seen=seen+1
+  names=map_set(names,name,seen)
+  ^seen
+}
+f/main()>U/io{
+  print([number("Ana"),number("Bob"),number("Ana"),number("Zoë")])
+}
+```
+```text
+[1, 2, 1, 3]
+```
+
+- Only the functions of that module read it and change it. To other modules it does not exist: they call a function.
+- Who reads it or changes it says `/state`, or `--check` refuses it: `E311: seen needs / state`.
+- The name is of the whole file. A parameter, a variable or a function with the same name is refused (`E315`).
+- The first value is worked out once, the first time that somebody reads it. It cannot read another `v/`.
+- It always has the type that it says: `seen="a"` is refused, and so is a value of JSON of another type, when it runs.
+- What comes from outside and is kept there is from outside when it is read ([MARKS.md](MARKS.md)).
+- A program has up to 4,096 of them. Each process has its own. What a child changes is not seen by its father.
+- To change a key that a large map has already copies the map. A key that is new does not.
+
 ## Contracts and `ret`
 
 ```lyn
@@ -245,6 +279,44 @@ f/main()>U/io{
 2
 10
 true
+```
+
+## Bits, and what is left of a division
+
+These are functions of `I`, and each one is one instruction or a few. In the [easy form](EASY.md) they are written with the signs of C++.
+
+| Function | Easy form | |
+|---|---|---|
+| `bit_and(a,b)` `bit_or(a,b)` `bit_xor(a,b)` | `a & b` `a \| b` `a ^ b` | |
+| `bit_not(a)` | `~a` | |
+| `shl(a,n)` | `a << n` | What goes out at the left is lost, and that is no error. |
+| `shr(a,n)` | `a >> n` | The sign stays. |
+| `shr0(a,n)` | `a >>> n` | 0 comes in. |
+| `mod(a,b)` | `a % b` | It has the sign of `a`. |
+
+`n` goes from 0 to 63: another number is `E517`. `mod` by 0 is `E514`.
+
+```lyn
+m/bits
+f/main()>U/io{
+  c:=bit_or(shl(255,16),128)
+  print(c)
+  print(bit_and(shr(c,16),255))
+  print(bit_xor(12,10))
+  print(bit_not(0))
+  print(shr(0-16,2))
+  print(shr0(0-16,60))
+  print(mod(0-7,2))
+}
+```
+```text
+16711808
+255
+6
+-1
+-4
+15
+-1
 ```
 
 ## `and` and `or` stop early
@@ -427,6 +499,48 @@ f/main()>U/io{
 5
 ```
 
+## What a function takes and gives: `Fn(I)>B`
+
+A parameter, a field or a result that is a function says its types as the head of a function does. `Fn()>I` takes nothing, and `Fn(S)>U` gives nothing.
+
+```lyn
+m/gives
+f/twice(g:Fn(I)>I,x:I)>I{^g(g(x))}
+f/add(n:I)>Fn(I)>I{^|x|x+n}
+f/map2[A,B](xs:L[A],f:Fn(A)>B)>L[B]{
+  out:=[]
+  %x~xs{out=push(out,f(x))}
+  ^out
+}
+f/main()>U/io{
+  print(twice(|a|a*3,2))
+  print(twice(add(10),1))
+  print(str_join(map2([1,2],|a|str_int(a)),"-"))
+}
+```
+```text
+18
+21
+1-2
+```
+
+`--check` looks at who calls it and at who gives it:
+
+```text
+lyn: E310: `twice` takes Fn(I)>I as `g`, and here it gets Fn(S)>S (in fn wrong.main) at wrong.lyn:5
+lyn: E310: `twice` takes Fn(I)>I as `g`, and here it gets a function that takes 2 (in fn wrong.main) at wrong.lyn:6
+lyn: 2 mistakes
+```
+
+- `Fn` alone is a function of nobody knows what. What is wrong with it is seen when it runs, as with a value of `json_parse`. A number or a text in its place is refused.
+- A function that takes `F` is not a `Fn(I)>..`, and one that gives an `I` is not a `Fn(..)>F`: write `1.0`.
+- It may be in a list, an Option, a map, an enum or a record: `L[Fn(I)>I]`, `r/Button{name:S act:Fn(S)>U}`. A function in a field gets a name first: `act:=b.act`, and then `act("a")`.
+- The effects are not in the type: who makes a closure, or gives a function as a value, says them in its head.
+- `list_map` and `list_filter` look at the function with what the list has, and what `list_map` gives is a list of what its function gives.
+- While it runs nothing of this is looked at, so it costs nothing.
+
+`tests/dogfood/fn_types.lyn` has 40 programs that are refused and 14 that are right.
+
 ## List, Map and Tensor
 
 ```lyn
@@ -444,6 +558,54 @@ f/main()>U/io{
 3
 7
 2
+```
+
+A map is read in three ways, by what is wanted when the key is not there:
+
+| Call | The key is there | The key is not there |
+|---|---|---|
+| `map_at(m,k)` | the value | the program stops with `E515` and names the key |
+| `map_or(m,k,other)` | the value | `other` |
+| `map_get(m,k)` | `Some(value)` | `None` |
+
+`map_at`, `map_or` and `map_get` read JSON and records too, so a field of a field is `map_at(map_at(j,"user"),"name")`. The `null` of JSON is there and is `None`: `map_get` gives `Some(None)` for it. An object of JSON does not change. `map_del(m,k)` gives the map without that key, in the order the others had, and the same map when the key is not there. The map that was passed in keeps it.
+
+```lyn
+m/without
+f/main()>U/io{
+  m:=map_set(map_set(map_set(map_new(),"Ana",30),"Zoë",41),"Bob",25)
+  n:=map_del(m,"Zoë")
+  print(m)
+  print(n)
+  print(map_del(n,"Zoë"))
+  print([map_at(m,"Zoë"),map_or(n,"Zoë",0)])
+  print(map_get(n,"Zoë"))
+}
+```
+```text
+{Ana:30,Zoë:41,Bob:25}
+{Ana:30,Bob:25}
+{Ana:30,Bob:25}
+[41, 0]
+None
+```
+
+`map_del` of a key that is not the last one copies the names and the values that stay, so taking many keys out of a large map one by one costs as many copies. To leave out many, build the map that stays.
+
+```lyn
+m/fields
+f/main()>U/io{
+  m:="{\"user\": {\"name\": \"Ana\", \"nick\": null}, \"tags\": [\"a\", \"b\"]}"
+  j:=json_parse(m)
+  n:=1
+  n=n+1
+  print([map_at(map_at(j,"user"),"name"),get(map_at(j,"tags"),1),n])
+  print([map_at(map_at(j,"user"),"nick")==None,map_get(j,"age")==None,map_or(j,"age",0)])
+}
+```
+```text
+[Ana, b, 2]
+[true, true, 0]
 ```
 
 ## Epistemic types: `V`, `Inf` and `Tn`
@@ -487,4 +649,4 @@ lyn: E504: fuel exhausted (in fn fuel.spin) at /tmp/syn1189/fuel.lyn:2
 
 The calls were `cap(-1)` with `@pre{n>=0}`, `cap(4)` with `@post{ret<=3}`, and `spin(20)` with `@fuel{3}`.
 
-`map_set` leaves the map it was given. `map_get` of the old map printed `Some(0)`, of the new map `Some(1)`, and `map_or` of a missing key printed `9`. There is no `map_del`. `--check` of a call to it ended with `E300: there is no function`.
+`map_set` leaves the map it was given. `map_get` of the old map printed `Some(0)`, of the new map `Some(1)`, and `map_or` of a missing key printed `9`.

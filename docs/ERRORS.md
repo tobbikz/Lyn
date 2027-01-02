@@ -18,12 +18,12 @@ Each `Exxx` that a program can print. `lyn explain CODE` prints the cause, a bad
 | `E312` | a function that says a number, and gives `None` |
 | `E313` | a function that says it gives a value, and has a way that ends without it |
 | `E314` | a function that is not `.f/`, used from another module |
-| `E315` | two functions, types, parameters or fields with the same name |
+| `E315` | two functions, types, parameters or fields with the same name, or a name that is already what the module remembers (`v/`) |
 | `E317` | a written number that no `F` is, because an `F` has 53 bits |
 | `E318` | an `I` where an `F` is declared |
 | `E319` | a function of the language that gets something it does not take |
 | `E320` | `+`, `-`, `*` or `/` of what is no number |
-| `E321` | a condition that is not a `B`, or a comparison the two types do not allow |
+| `E321` | a condition that is not a `B`, or a comparison the two types do not allow. 0, `""` and an empty list are not false: the error says how to ask it, as in `n==0`, `s!=""` or `len(xs)==0` |
 | `E322` | an effect that there is not |
 | `E323` | a written number that does not fit in an `I` |
 | `E324` | a value with more than 20,000 things one inside of the other |
@@ -52,7 +52,7 @@ Each `Exxx` that a program can print. `lyn explain CODE` prints the cause, a bad
 | `E509` | entropy exhausted |
 | `E513` | an integer overflow, or `to_int` of an `F` that is NaN or outside the `I` range |
 | `E514` | division by zero. When the divisor is written and is 0, `--check` says it too |
-| `E515` | `get` outside of a list, or `tensor_get` outside of a `Ten`. When the list and the index are both written, `--check` says it too, and names the index and the length |
+| `E515` | `get` outside of a list, `map_at` (`m["a"]` in the easy form) of a key that the map does not have, or `tensor_get` outside of a `Ten`. When the list and the index are both written, `--check` says it too, and names the index and the length |
 | `E516` | Lyn loads no libraries of others |
 | `E517` | a value of the right type that cannot be |
 | `E518` | a function with more than 2000 variables, or no room for its code |

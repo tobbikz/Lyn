@@ -67,7 +67,7 @@ f/between(s:S,a:S,b:S)>S{
 /// ---- reading a piece -----------------------------------------------------------------------------------------------
 
 f/top(t:S)>B{
-  %p~["m/","i/","f/",".f/","r/","e/"]{?begins(t,p){^true}}
+  %p~["m/","i/","f/",".f/","r/","e/","v/"]{?begins(t,p){^true}}
   ^false
 }
 f/depth(c:S,open:S,close:S)>I{
@@ -147,10 +147,9 @@ f/valued(c:S,tops:S)>B/io,fs{
     ?among(["print","assert","exit","write_file","sleep_ms"],n){^false}
     h:=head_of(n,tops)
     ?h!=""{
-      k:=str_find(h,")>")
-      ?k<0{k=str_find(h,") >")}
+      k:=source.gives_at(h)
       ?k>=0{
-        r:=str_trim(from(h,str_find(from(h,k),">")+k+1))
+        r:=str_trim(from(h,k+1))
         ?begins(r,"U") or begins(r,"Unit"){^false}
       }
     }

@@ -28,7 +28,7 @@ f/main()>U/io,fs,ffi{
   tot:=sys.join(d,"tot.lyn")
   w=write_file(tot,str_join(["m/t","f/total()>I{^3}","f/main()>U/io{","  totals:=total()","  print(str_int(totals))","}"],"\n"))
   fv:=sys.join(d,"fv.lyn")
-  w=write_file(fv,str_join(["m/t","f/total()>I{^3}","f/main()>U/io{","  print(str_int(list_sum(list_map([1],total))))","}"],"\n"))
+  w=write_file(fv,str_join(["m/t","f/total(x:I)>I{^x+2}","f/main()>U/io{","  print(str_int(list_sum(list_map([1],total))))","}"],"\n"))
   tr:=proc.run([lyn,"rehearse",tot],[],"",8000)
   fr:=proc.run([lyn,"rehearse",fv],[],"",8000)
   bad2:=0

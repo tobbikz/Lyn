@@ -38,6 +38,7 @@ f/serve(dir:S,pid:I)>I/io,fs{
   x:=0
   held:=0-1
   left:=0
+  bad:=""
   @run==true{
     ms=host.turn(h)
     /// a program that waits is answered when there is news for it
@@ -56,6 +57,8 @@ f/serve(dir:S,pid:I)>I/io,fs{
         a=link.all(peer)
         run=host.run(h,get(a,0),get(a,1),dir)
         r=ffi_free(get(a,0))
+        bad=host.wrong(h)
+        ?bad!=""{r=c("send",[peer,bad,str_len(bad),16384])}
         ?host.waits(h)>0{
           ?held>=0{r=link.hang_up(held)}
           held=peer

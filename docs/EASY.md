@@ -112,7 +112,7 @@ m = {"a": 1}
 twice = (x) => x * 2
 if total > 5 { print("big") } else if total > 2 { print("some") } else { print("small") }
 print(xs[0])
-print(or_else(m["a"], 0))
+print(m["a"])
 print(twice(area(Circle(2))))
 switch quarter(8) {
     case Ok(v) { print(v) }
@@ -128,7 +128,7 @@ e/Shape{Dot Circle(I)}
 f/area(s:Shape)>I@post{ret>=0}{
   #s{Dot>{^0} Circle(r)>{^3*r*r}}
 }
-f/half(n:I)>Result[I,S]{?n-n/2*2!=0{^Err("odd")} ^Ok(n/2)}
+f/half(n:I)>Result[I,S]{?mod(n,2)!=0{^Err("odd")} ^Ok(n/2)}
 f/quarter(n:I)>Result[I,S]{h:=half(n)? ^half(h)}
 f/main()>U/io{
   total:=0
@@ -140,7 +140,7 @@ f/main()>U/io{
   twice:=|x|x*2
   ?total>5{print("big")}:{?total>2{print("some")}:{print("small")}}
   print(get(xs,0))
-  print(or_else(map_get(m,"a"),0))
+  print(map_at(m,"a"))
   print(twice(area(Circle(2))))
   #quarter(8){Ok(v)>{print(v)} Err(e)>{print(e)}}
   print(str_upper(sys.base("/tmp/home")))
@@ -155,6 +155,33 @@ some
 HOME
 ```
 
+JSON by name, a text as it is written, and `++n`:
+
+```easy
+m = """{"user": {"name": "Ana", "nick": null}, "tags": ["a", "b"]}"""
+j = json_parse(m)
+n = 1
+++n
+print(j["user"]["name"], n)
+print(j["user"]["nick"] == none, map_get(j, "age") == none)
+```
+
+```lyn
+m/fields
+f/main()>U/io{
+  m:="{\"user\": {\"name\": \"Ana\", \"nick\": null}, \"tags\": [\"a\", \"b\"]}"
+  j:=json_parse(m)
+  n:=1
+  n=n+1
+  print(str_join([map_at(map_at(j,"user"),"name"),str_int(n)]," "))
+  print(str_join([json_stringify(map_at(map_at(j,"user"),"nick")==None),json_stringify(map_get(j,"age")==None)]," "))
+}
+```
+```text
+Ana 2
+true true
+```
+
 ## Every form
 
 | Compact | Easy |
@@ -166,6 +193,7 @@ HOME
 | `f/main()>U/io{...}` | statements outside of any function, or `fn main() { ... }` |
 | `x:=1` then `x=2` | `x = 1` then `x = 2` |
 | a second `x:=1` | `let x = 1` |
+| `v/seen:I=0` | `global seen = 0` or `global int seen = 0`, outside of any function |
 | `?a{...}:{?b{...}:{...}}` | `if a { ... } else if b { ... } else { ... }` |
 | `@a{...}` | `while a { ... }` |
 | `%x~xs{...}`, `%i~range(0,9){...}` | `for x in xs { ... }`, `for i in 0..9 { ... }` |
@@ -177,6 +205,8 @@ HOME
 | `\|x\|x*2`, `\|x\|{...}` | `(x) => x * 2`, `(x) => { ... }` or a `fn` inside a function |
 | `@pre{a}@post{b}@fuel{9}` | `requires a ensures b fuel 9` before the `{` |
 | `and`, `or`, `not` | `&&`, `\|\|`, `!`, and the words too |
+| `bit_and(a,b)` `bit_or(a,b)` `bit_xor(a,b)` `bit_not(a)` | `a & b` `a \| b` `a ^ b` `~a`: they hold more than a comparison and less than a sum, so `a & 1 == 1` is `(a & 1) == 1` |
+| `shl(a,n)` `shr(a,n)` `shr0(a,n)` `mod(a,b)` | `a << n` `a >> n` `a >>> n` `a % b`, and `a <<= n`, `a &= b` as `a += b` |
 | `defer close(fd)` `defer{..}` | `defer close(fd)` `defer { .. }` |
 | `json_read(s,L[I])` | `json_read(s, list<int>)` |
 | `// note`, `/// doc` | the same |
@@ -185,6 +215,7 @@ HOME
 |---|---|
 | `I` `F` `S` `B` `U` | `int` `float` `string` `bool` `void` |
 | `L[I]` `M[S,I]` `Fn` `Json` `Ten[F]` | `list<int>` `map<string, int>` `func` `json` `tensor<float>` |
+| `Fn(I,S)>B` `Fn()>U` | `func<bool(int, string)>` `func<void()>` |
 | `Option[I]` `Result[I,S]` | `Option<int>` `Result<int, string>` |
 | `V[S,path]` `Inf[S]` `Tn[S]` | `Verified<string, path>` `Inferred<string>` `Tainted<string>` |
 
@@ -193,7 +224,11 @@ HOME
 - **Lines.** A line break ends a statement. `;` is needed only between two statements on one line. A line that ends with an operator or a comma, or is inside `(` or `[`, goes on.
 - **Parentheses** around the condition of `if`, `while`, `for` and `switch` are optional. Braces are required.
 - **Variables.** The first `x = ...` in a function makes `x`, and later ones change it. A variable made inside a block lives as it does in the compact form.
+- **`global seen = 0`**, outside of any function, is a value that the module remembers from one call to the next. Any function of the file reads it and changes it with `seen += 1`, and no other file does. A variable with that name is an error. Inside `if last != none { ... }` a `global` is still an `Option`, as another function may have changed it: write `v = last` first.
 - **`switch`** runs one case and needs no `break`. It covers every case or has `default`.
+- **`"""`** begins a text that is as it is written, up to the next `"""`: `{`, `"` and `\` are themselves, and it may have several lines. A line break right after the first `"""` is not of the text. `{x}` is not replaced in it.
+- **JSON.** `j["name"]` is the value of a field of `json_parse`, and `j["user"]["name"]` and `j["tags"][0]` go further in. When it is not there the program stops and names it (`E515`); `map_or(j, "name", "?")` and `map_get(j, "name")` are for what may be missing. `null` is there and is `none`. An object does not change: [JSON.md](JSON.md) reads it as a record, that does.
+- **`++n` and `--n`** are `n++` and `n--`: a line of their own, and never a value inside another one.
 - **`none`** is `None`. Where an `Option` is expected, a plain value becomes `Some(value)`. Inside `if u != none { ... }`, `u` is the value it holds.
 - **Comments** stay where they are in both directions.
 
@@ -208,11 +243,11 @@ HOME
 
 | Easy | Compact |
 |---|---|
-| `x += 1`, `x++` | `x=x+1` |
+| `x += 1`, `x++`, `++x` | `x=x+1` |
 | `xs[0]`, `xs[0] = 5` | `get(xs,0)`, `xs=list_set(xs,0,5)` |
 | `xs += [4]` | `xs=push(xs,4)`, one `push` for each item |
 | `m = {"a": 1}` | `m:=map_set(map_new(),"a",1)` |
-| `m["a"]`, `m["a"] = 2` | `map_get(m,"a")`, `m=map_set(m,"a",2)` |
+| `m["a"]`, `m["a"] = 2` | `map_at(m,"a")`, `m=map_set(m,"a",2)` |
 | `a % b` | `a-a/b*b` |
 | `p.x = 5` | `p=P{x:5 y:p.y}`, the record made again |
 | `"age {n}"`, `"age " + n` | the pieces joined, each made text |
@@ -350,7 +385,7 @@ The first `x = ...` in a function makes the variable; a later `x = ...` changes 
 | `list_set(xs,0,5)` | `xs[0] = 5` |
 | `push(xs,4)` | `xs += [4]` |
 | `map_new()` plus `map_set` | `m = {"a": 1}` |
-| `map_get(m,"a")` | `m["a"]` |
+| `map_at(m,"a")` | `m["a"]` |
 | `map_set(m,"a",2)` | `m["a"] = 2` |
 | `a-a/b*b` | `a % b` |
 | `^str_concat("hi",name)` | `return "hi" + name` or `return "hi {name}"` |
@@ -365,11 +400,13 @@ Every compact name still works, so `str_contains(s, t)` and `contains(s, t)` mea
 
 For maps and options:
 
-- `m["a"]` means `map_get(m, "a")`, which gives an `Option`. Use `or_else(m["a"], 0)` when you want a plain value.
+- `m["a"]` is the value, as `xs[0]` is. When the key is not there the program stops and names it: `E515: the map has no a`. For a key that may be missing, `map_or(m, "a", 0)` gives another value and `map_get(m, "a")` gives `none`. `if map_get(m, "a") != none { ... }` asks whether it is there.
+- `m["a"] += 1` starts from 0 when the key is not there, so that counting needs nothing before it.
+- `m = map_del(m, "a")` takes the key out. Another variable that had that map keeps it.
 - `none` is `None`. Where an `Option` is expected, a plain value becomes `Some(value)`. Inside `if u != none { ... }`, `u` is the value it holds.
 - `try f()` runs `f()` and gives its value when it is `Ok`; when it is `Err`, it returns that error from the current function.
 
-Watch out for text: `print("total", n)` prints one space between the pieces, while compact `str_join(["total",str_int(n)],"")` puts no space. Use `print("total{n}")` or `print("total" + n)` when you need no space. In a text, write `\{` for a literal brace, and `{expr}` for an inserted value.
+Watch out for text: `print("total", n)` prints one space between the pieces, while compact `str_join(["total",str_int(n)],"")` puts no space. Use `print("total{n}")` or `print("total" + n)` when you need no space. In a text, write `\{` for a literal brace, and `{expr}` for an inserted value. JSON is easier between `"""` and `"""`.
 
 #### 5. Check the small surprises
 
@@ -420,7 +457,7 @@ for p in points {
 }
 m = {"total": total}
 print(describe(points[0]))
-print(or_else(m["total"], 0))
+print(m["total"])
 switch check(6, 2) {
     case Ok(v) { print(v) }
     case Err(e) { print(e) }
@@ -457,7 +494,7 @@ f/main()>U/io{
   }
   m:=map_set(map_new(),"total",total)
   print(describe(get(points,0)))
-  print(or_else(map_get(m,"total"),0))
+  print(map_at(m,"total"))
   #check(6,2){
     Ok(v)>{
       print(v)
@@ -486,7 +523,7 @@ zero
 ## What stays as in Lyn
 
 - `7 / 2` is `3`, and `-7 % 2` is `-1`, as in C++.
-- A condition is `true` or `false`.
+- A condition is `true` or `false`. 0, `""` and an empty list are not false, so that a mistake is not read as a question: write `n == 0`, `s != ""` or `len(xs) == 0`, as `--check` says.
 - Changing a list or a map gives that variable a new value. Other variables keep the old one. A function inside another cannot change the variables outside it.
 - There are no classes, inheritance, exceptions or pointers.
 

@@ -147,7 +147,9 @@
 	.set	F_RET, 72				/* the variable `ret` of it */
 	.set	F_LOOKS, 76				/* 1 it looks at something  2 that is being asked */
 	.set	F_LESS, 80				/* a condition p<N on one of its parameters, N from 0 to 9: 1 + which one, and N at 84. Who calls it with a number that is written says if it is so */
-	.set	F_SIZE, 88
+	.set	F_VAL, 88				/* the first value of what a module remembers (values.S): what is in it, and 1 somebody had it */
+	.set	F_HAD, 92
+	.set	F_SIZE, 96
 
 	/* a closure: 0 expression 8 block 16 parameters 20 its function 24 rows of mk_c 28 the row of all 32 its variables */
 	/* a row of mk_c, 32 bytes: 0 function, or FNV and closure  4 its arguments  8 of whom  12 what it gives  16 when: mk_when, DONE it
@@ -5900,8 +5902,31 @@ mk_e:
 	.balign	4
 .Lml_t:	.long	.Lml_a-.Lml_t, .Lml_b-.Lml_t, .Lml_c-.Lml_t, .Lml_d-.Lml_t, .Lml_e-.Lml_t, .Lml_f-.Lml_t, .Lml_g-.Lml_t, .Lml_h-.Lml_t, .Lml_i-.Lml_t
 	.long	.Lml_j-.Lml_t, .Lml_k-.Lml_t, .Lml_l-.Lml_t, .Lml_m-.Lml_t, .Lml_n-.Lml_t, .Lml_o-.Lml_t, .Lml_p-.Lml_t, .Lml_q-.Lml_t, .Lml_r-.Lml_t
-	.long	.Lml_s-.Lml_t, .Lml_t0-.Lml_t, .Lml_u-.Lml_t, .Lml_v-.Lml_t, .Lml_w-.Lml_t, .Lml_x-.Lml_t, .Lml_y-.Lml_t, .Lml_z-.Lml_t, .Lml_g1-.Lml_t, .Lml_g2-.Lml_t
+	.long	.Lml_s-.Lml_t, .Lml_t0-.Lml_t, .Lml_u-.Lml_t, .Lml_v-.Lml_t, .Lml_w-.Lml_t, .Lml_x-.Lml_t, .Lml_y-.Lml_t, .Lml_z-.Lml_t, .Lml_g1-.Lml_t, .Lml_g2-.Lml_t, .Lml_v1-.Lml_t, .Lml_v2-.Lml_t
 	.text
+.Lml_v1: movq	32(%rbx), %rcx			/* what a module remembers: all that it ever got */
+	call	1f
+	movl	$1, F_HAD(%rax)
+	movl	$0, mk_low(%rip)		/* who reads it is looked at again when that gets more */
+	movl	F_VAL(%rax), %edi
+	movl	4(%r13), %esi
+	call	mk_j
+	jmp	.Lme_out
+.Lml_v2: movq	40(%rbx), %rcx			/* and it gets one more */
+	call	1f
+	movq	%rax, %r12
+	movl	F_VAL(%rax), %edi
+	movl	4(%r13), %esi
+	call	mk_j
+	cmpl	F_VAL(%r12), %eax
+	je	2f
+	movl	%eax, F_VAL(%r12)
+	movl	F_HAD(%r12), %eax
+	orl	%eax, mk_dirty(%rip)
+2:	movl	$CLEAN, %eax
+	jmp	.Lme_out
+1:	movl	8(%rcx), %edi			/* the function of its first value */
+	jmp	mk_fn
 .Lml_b:	movl	$1, %esi			/* it may be called by the language */
 	jmp	.Lml_s1
 .Lml_s:	xorl	%esi, %esi
@@ -7113,7 +7138,7 @@ mk_plains:					/* what they give has only the marks of what they get, and nothin
 8:	.ascii	"\n"
 	.skip	16-(.-8b), 0
 	.endr
-	.irp	n, str_chr, str_float, str_format, join3, list_set, list_slice, list_rev, list_sort, list_sum, map_new, map_set, map_get, map_or, get_or, keys, json_stringify, assert, args, abs, clamp
+	.irp	n, str_chr, str_float, str_format, join3, list_set, list_slice, list_rev, list_sort, list_sum, map_new, map_set, map_get, map_or, map_at, map_del, get_or, keys, json_stringify, assert, args, abs, clamp
 8:	.ascii	"\n"
 	.skip	16-(.-8b), 0
 	.endr
@@ -7299,7 +7324,7 @@ mk_how3: .string "`%s`, a guess that is not verified: the head of %s.%s at %s:%l
 mk_asn: .string "(value:type)"
 mk_case: .string "the case of an enum"
 mk_idle: .string "str_trim", "str_upper", "str_lower", "json_stringify", "json_parse", "json_read", "to_float", "to_int", "str_chr", "F_of", "str_format", "str_slice", "txt_slice", "str_split", "txt_list"
-	.string	"str_packed", "str_hex", "get", "get_or", "push", "list_set", "list_slice", "list_rev", "list_sort", "list_map", "list_sum", "map_new", "map_set", "map_get", "keys"
+	.string	"str_packed", "str_hex", "get", "get_or", "push", "list_set", "list_slice", "list_rev", "list_sort", "list_map", "list_sum", "map_new", "map_set", "map_get", "map_at", "map_del", "keys"
 	.string	"len", "str_len", "str_find", "str_count", "taint", "infer", "assume", "now_ms", "range", "args", "env_get", "abs", "name_id", "name_of", ""
 mk_said: .string "the head of the function says so"
 mk_bad:	.string	"E340: `%s` takes %s, and here it gets %s: a function that looks at it first, and whose head says >V[S,%s], can let it in"
@@ -7342,16 +7367,17 @@ mk_names:
 	MK	cg, ffi_lib
 	MK	j-, str_concat, str_join, print, join3
 	MK	u-, str_trim, str_upper, str_lower, json_stringify, to_float, to_int, str_chr, F_of, str_format, abs, clamp, fma, pow, sqrt
+	MK	u-, bit_or, bit_xor, bit_and, bit_not, shl, shr, shr0, mod
 	MK	u-, sin, cos, tan, asin, acos, atan, atan2, exp, ln, floor, ceil, epi_unwrap, epi_tag, verify_gate, verified, list_sum, provenance, label, label_unwrap, label_of
 	MK	u-, provenance_wire, provenance_hash, provenance_extend, provenance_parse, intent_k, scar_share, wrapping_add, wrapping_sub, wrapping_mul, canon_eq, wire_out
 	MK	v-, str_slice, txt_slice
 	MK	y-, json_parse, json_read, str_packed, str_hex
 	MK	a-, str_split, txt_list
 	MK	r-, str_replace
-	MK	g-, get, get_or
+	MK	g-, get, get_or, map_at
 	MK	p-, push
 	MK	e-, list_set
-	MK	l-, list_slice, list_rev, list_sort
+	MK	l-, list_slice, list_rev, list_sort, map_del
 	MK	f-, list_filter
 	MK	m-, list_map
 	MK	n-, map_new
@@ -7359,6 +7385,8 @@ mk_names:
 	MK	o-, map_or
 	MK	{-, map_get
 	MK	k-, keys
+	MK	}-, v//get
+	MK	~-, v//put
 	MK	h-, ffi_sym
 	MK	i-, ffi_call, ffi_int, ffi_callf
 	MK	t-, ffi_str
