@@ -806,7 +806,7 @@ n_jparse: .string "json_parse"
 j_toodeep: .string "E324: %s: there is too much inside of something else: the limit is 20000"
 	.text
 
-/* map_or(m, key, other): the value under key, or other. For maps, records and JSON */
+/* map_or(m, key, other): the value under key, or other. For maps, records and JSON. What it does with what it finds is at 88: 0 map_or  1 map_at  2 map_get */
 	.globl	h_map_or
 h_map_or:
 	subq	$104, %rsp
@@ -821,6 +821,14 @@ h_map_at:
 	movl	$2, %edi
 	call	sp_need
 	movl	$1, 88(%rsp)
+	jmp	1f
+/* map_get(m, key): the same, as Some of it or None */
+	.globl	h_map_get
+h_map_get:
+	subq	$104, %rsp
+	movl	$2, %edi
+	call	sp_need
+	movl	$2, 88(%rsp)
 1:
 	xorl	%edi, %edi
 	movq	%rsp, %rdx
@@ -901,6 +909,13 @@ h_map_at:
 	movq	%rax, 80(%rsp)
 .Lmo_hit:
 	movq	80(%rsp), %rsi
+	cmpl	$2, 88(%rsp)
+	jne	1f
+	movq	%r15, %rdi
+	call	surf_some
+	addq	$104, %rsp
+	ret
+1:
 	movdqu	(%rsi), %xmm0
 	movdqu	16(%rsi), %xmm1
 	movq	32(%rsi), %rax
@@ -912,6 +927,13 @@ h_map_at:
 .Lmo_other:
 	cmpl	$0, 88(%rsp)
 	je	1f
+	cmpl	$1, 88(%rsp)
+	je	2f
+	movq	%r15, %rdi
+	call	surf_none
+	addq	$104, %rsp
+	ret
+2:
 	movq	56(%rsp), %rsi
 	jmp	no_name
 1:

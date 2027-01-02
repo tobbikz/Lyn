@@ -1,0 +1,79 @@
+// expect: object: Lyn 4 true
+// expect: inside: Ana b 2
+// expect: missing: E515 zz none 0
+// expect: null: true true false
+// expect: no JSON: E515 a true
+// expect: a list by name: E319
+// expect: it does not change: 1 of 1
+// expect: map_get: Some(3) None Some(None) E319
+// expect: as they are: {"a":{"b":"say \"hi\" {x} \\"}} | 2 lines | "" | "q"
+// expect: texts as before: 5 {n} "q"
+// expect: no end: line 2, column 5
+// expect: ++ and --: 2 1 0 | 7 | 2 of 2
+// expect: compact: n=n+1 n=n-1
+// expect: there and back: the same
+// limit: 60
+// #1232: a field of JSON is read by its name. #1231: a text between """ is as it is written. #1255: ++n and --n are lines as n++ and n--.
+m/json_index
+i/proc
+i/sys
+f/run(line:L[S])>S/io{^str_trim(get(proc.run(line,[],"",20000),1))}
+f/code(said:S)>S{
+  i:=str_find(said,": E")
+  ?i<0{^said}
+  key:=""
+  k:=str_find(said,"has no `")
+  ?k>=0{
+    rest:=str_slice(said,k+8,str_len(said))
+    key=str_concat(" ",str_slice(rest,0,str_find(rest,"`")))
+  }
+  ^str_concat(str_slice(said,i+2,i+6),key)
+}
+/// what the easy program text says, after a j with JSON in it
+f/says(me:S,file:S,text:S)>S/io,fs{
+  write_file(file,str_concat("j = json_parse(\"\"\"{\"name\": \"Lyn\", \"age\": 3, \"user\": {\"name\": \"Ana\", \"nick\": null}, \"tags\": [\"a\", \"b\", [1, 2]]}\"\"\")\n",text))
+  ^run([me,file])
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("jsonindex",str_int(sys.pid())))
+  file:=sys.join(d,"e.lyn")
+  print(says(me,file,"print(\"object:\", j[\"name\"], j[\"age\"] + 1, j[\"name\"] == \"Lyn\")\n"))
+  print(says(me,file,"k = \"user\"\nprint(\"inside:\", j[k][\"name\"], j[\"tags\"][1], j[\"tags\"][2][1])\n"))
+  print(str_join(["missing:",code(says(me,file,"print(j[\"zz\"])\n")),says(me,file,"v = map_get(j, \"zz\")\nif v != none { print(v) } else { print(\"none\") }\n"),says(me,file,"print(map_or(j, \"zz\", 0))\n")]," "))
+  print(says(me,file,"x = j[\"user\"][\"nick\"]\nprint(\"null:\", x == none, map_get(j[\"user\"], \"nick\") != none, x != none)\n"))
+  print(str_join(["no JSON:",code(says(me,file,"k = json_parse(\"nope\")\nprint(k[\"a\"])\n")),says(me,file,"print(json_parse(\"nope\") == none)\n")]," "))
+  print(str_concat("a list by name: ",code(says(me,file,"print(j[\"tags\"][\"a\"])\n"))))
+  right:=0
+  ?str_contains(says(me,file,"j[\"name\"] = \"b\"\n"),"line 2, column 2: an object of JSON does not change"){right=right+1}
+  print(str_join(["it does not change: ",str_int(right)," of 1"],""))
+  write_file(file,"m/e\nf/main()>U/io{print(map_get(json_parse(\"[1]\"),\"a\"))}\n")
+  three:=str_join([run_of(me,sys.join(d,"g.lyn")),code(run([me,file]))]," ")
+  print(str_concat("map_get: ",three))
+  write_file(file,"a = \"\"\"{\"a\":{\"b\":\"say \\\"hi\\\" {x} \\\\\"}}\"\"\"\nb = \"\"\"\none\ntwo\n\"\"\"\nprint(\"as they are:\", a, \"|\", len(split(b, \"\\n\")) - 1, \"lines |\", \"\"\"\"\"\", \"|\", \"\"\"\"q\"\"\"\")\n")
+  said:=run([me,file])
+  print(str_replace(said,"|  |","| \"\" |"))
+  print(says(me,file,"n = 5\nprint(\"texts as before: {n} \\{n} \\\"q\\\"\")\n"))
+  no:=says(me,file,"x = \"\"\"abc\n")
+  print(str_concat("no end: ",str_slice(no,5,str_find(no,": this text has no \"\"\" at its end"))))
+  text:="n = 1\n++n\nprint(n)\n--n\nprint(n)\n--n\nprint(n)\nxs = [6]\n++xs[0]\nprint(xs[0])\n"
+  got:=str_split(says(me,file,text),"\n")
+  right=0
+  %x~["n = 1\nprint(++n)\n","n = 1\nm = ++n\n"]{?str_contains(says(me,file,x),"and there is `++`"){right=right+1}}
+  print(str_join(["++ and --: ",str_join(list_slice(got,0,3)," ")," | ",get(got,3)," | ",str_int(right)," of 2"],""))
+  _s:=says(me,file,text)
+  compact:=run([me,"compact",file])
+  way:="n=n+1"
+  ?str_contains(compact,"n=n-1"){way=str_concat(way," n=n-1")}
+  ?str_contains(compact,"n=n+1")==false{way=compact}
+  print(str_concat("compact: ",way))
+  write_file(file,str_concat(compact,"\n"))
+  again:=run([me,"easy",file])
+  write_file(file,str_concat(again,"\n"))
+  ?str_split(run([me,file]),"\n")==got and str_contains(again,"\"\"\"{\"name\": \"Lyn\""){print("there and back: the same")}:{print(again)}
+  _gone:=sys.remove_tree(d)
+}
+f/run_of(me:S,file:S)>S/io,fs{
+  write_file(file,"m/g\nf/main()>U/io{\n  j:=json_parse(\"{\\\"a\\\":3,\\\"n\\\":null}\")\n  print(map_get(j,\"a\")) print(map_get(j,\"z\")) print(map_get(j,\"n\"))\n}\n")
+  ^str_replace(run([me,file]),"\n"," ")
+}

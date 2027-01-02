@@ -1,26 +1,25 @@
 module json
 
 fn main() {
-    // JSON braces are escaped so they are not read as interpolation.
-    j = json_parse("\{\"name\":\"Lyn\",\"age\":3,\"tags\":[\"fast\",\"small\"]}")
-    // map_or reads an object field, with a default when it is not there.
-    print(map_or(j, "name", "?"))
-    print(map_or(j, "age", 0))
-    print(map_or(j, "missing", "fallback"))
-    for tag in map_or(j, "tags", []) {
+    // Between """ and """ a text is as it is written: { and " need nothing before them.
+    j = json_parse("""{"name": "Lyn", "age": 3, "tags": ["fast", "small"], "user": {"name": "Ana", "nick": null}}""")
+    print(j["name"], j["age"] + 1)
+    print(j["user"]["name"], j["tags"][0])
+    for tag in j["tags"] {
         print("tag:", tag)
     }
+
+    // A field that may not be there: another value, or none.
+    print(map_or(j, "missing", "fallback"))
+    print(map_get(j, "missing") == none)
+
+    // null is none, and it is there.
+    print(j["user"]["nick"] == none, map_get(j["user"], "nick") != none)
+
     print(json_stringify(j))
     print(json_ok("[1, 2, 3]"), json_ok("not json"))
     print(or_else(json_parse("not json"), "no value"))
 
-    nested = json_parse("\{\"user\":\{\"name\":\"Lyn\"},\"ok\":true,\"n\":null}")
-    user = map_or(nested, "user", map_new())
-    print(map_or(user, "name", "?"))
-    print(map_or(nested, "ok", false))
-    print(map_or(nested, "n", "was-null"))
-    print(json_stringify(nested))
-
     arr = json_parse("[1, 2, 3]")
-    print(arr, get(arr, 1), json_stringify(arr))
+    print(arr, arr[1], json_stringify(arr))
 }

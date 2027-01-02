@@ -155,6 +155,33 @@ some
 HOME
 ```
 
+JSON by name, a text as it is written, and `++n`:
+
+```easy
+m = """{"user": {"name": "Ana", "nick": null}, "tags": ["a", "b"]}"""
+j = json_parse(m)
+n = 1
+++n
+print(j["user"]["name"], n)
+print(j["user"]["nick"] == none, map_get(j, "age") == none)
+```
+
+```lyn
+m/fields
+f/main()>U/io{
+  m:="{\"user\": {\"name\": \"Ana\", \"nick\": null}, \"tags\": [\"a\", \"b\"]}"
+  j:=json_parse(m)
+  n:=1
+  n=n+1
+  print(str_join([map_at(map_at(j,"user"),"name"),str_int(n)]," "))
+  print(str_join([json_stringify(map_at(map_at(j,"user"),"nick")==None),json_stringify(map_get(j,"age")==None)]," "))
+}
+```
+```text
+Ana 2
+true true
+```
+
 ## Every form
 
 | Compact | Easy |
@@ -199,6 +226,9 @@ HOME
 - **Variables.** The first `x = ...` in a function makes `x`, and later ones change it. A variable made inside a block lives as it does in the compact form.
 - **`global seen = 0`**, outside of any function, is a value that the module remembers from one call to the next. Any function of the file reads it and changes it with `seen += 1`, and no other file does. A variable with that name is an error. Inside `if last != none { ... }` a `global` is still an `Option`, as another function may have changed it: write `v = last` first.
 - **`switch`** runs one case and needs no `break`. It covers every case or has `default`.
+- **`"""`** begins a text that is as it is written, up to the next `"""`: `{`, `"` and `\` are themselves, and it may have several lines. A line break right after the first `"""` is not of the text. `{x}` is not replaced in it.
+- **JSON.** `j["name"]` is the value of a field of `json_parse`, and `j["user"]["name"]` and `j["tags"][0]` go further in. When it is not there the program stops and names it (`E515`); `map_or(j, "name", "?")` and `map_get(j, "name")` are for what may be missing. `null` is there and is `none`. An object does not change: [JSON.md](JSON.md) reads it as a record, that does.
+- **`++n` and `--n`** are `n++` and `n--`: a line of their own, and never a value inside another one.
 - **`none`** is `None`. Where an `Option` is expected, a plain value becomes `Some(value)`. Inside `if u != none { ... }`, `u` is the value it holds.
 - **Comments** stay where they are in both directions.
 
@@ -213,7 +243,7 @@ HOME
 
 | Easy | Compact |
 |---|---|
-| `x += 1`, `x++` | `x=x+1` |
+| `x += 1`, `x++`, `++x` | `x=x+1` |
 | `xs[0]`, `xs[0] = 5` | `get(xs,0)`, `xs=list_set(xs,0,5)` |
 | `xs += [4]` | `xs=push(xs,4)`, one `push` for each item |
 | `m = {"a": 1}` | `m:=map_set(map_new(),"a",1)` |
@@ -376,7 +406,7 @@ For maps and options:
 - `none` is `None`. Where an `Option` is expected, a plain value becomes `Some(value)`. Inside `if u != none { ... }`, `u` is the value it holds.
 - `try f()` runs `f()` and gives its value when it is `Ok`; when it is `Err`, it returns that error from the current function.
 
-Watch out for text: `print("total", n)` prints one space between the pieces, while compact `str_join(["total",str_int(n)],"")` puts no space. Use `print("total{n}")` or `print("total" + n)` when you need no space. In a text, write `\{` for a literal brace, and `{expr}` for an inserted value.
+Watch out for text: `print("total", n)` prints one space between the pieces, while compact `str_join(["total",str_int(n)],"")` puts no space. Use `print("total{n}")` or `print("total" + n)` when you need no space. In a text, write `\{` for a literal brace, and `{expr}` for an inserted value. JSON is easier between `"""` and `"""`.
 
 #### 5. Check the small surprises
 
