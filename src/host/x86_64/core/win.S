@@ -109,6 +109,7 @@ wk_first:
 	WNAME	event, CreateEventW
 	WNAME	tell, SetEvent
 	WNAME	peep, ReadProcessMemory
+	WNAME	cancel, CancelIoEx
 	WNAME	getenv, GetEnvironmentVariableW
 	WNAME	setenv, SetEnvironmentVariableW
 	WNAME	share, CreateFileMappingW
@@ -6329,6 +6330,8 @@ wsn_all:
 	.string	"WSADuplicateSocketW"
 	.string	"WSASocketW"
 	.string	"WSAIoctl"
+	.string	"WSASend"
+	.string	"WSAGetOverlappedResult"
 	.byte	0
 w_neterrs: .short 10035,11, 10036,115, 10037,114, 10061,111, 10060,110, 10051,101, 10065,113, 10048,98, 10013,13, 10054,104, 10053,103, 10057,107, 10049,99, 10047,97
 	.short	10022,22, 10038,88, 10040,90, 10043,93, 10055,105, 10056,106, 10058,108, 10004,4, 10009,9, 10014,14, 10024,24, 0,5
@@ -6357,6 +6360,9 @@ ws_WSAPoll: .skip 8
 ws_WSADuplicateSocketW: .skip 8
 ws_WSASocketW: .skip 8
 ws_WSAIoctl: .skip 8
+ws_WSASend: .skip 8
+ws_WSAGetOverlappedResult: .skip 8
+ws_sent: .skip 8				/* an event: what win_send asked for is over */
 w_proto: .skip 640
 w_far:	.skip	8				/* the other end of the pipe of w_exec */
 ws_there: .skip 8
@@ -6388,6 +6394,12 @@ win_net:
 3:	movl	$0x202, %ecx
 	leaq	48(%rsp), %rdx
 	call	*ws_WSAStartup(%rip)
+	xorl	%ecx, %ecx
+	movl	$1, %edx
+	xorl	%r8d, %r8d
+	xorl	%r9d, %r9d
+	WCALL	event
+	movq	%rax, ws_sent(%rip)
 	movl	$1, ws_there(%rip)
 	addq	$32, %rsp
 	popq	%rdi
@@ -6923,6 +6935,71 @@ w_getpeername:
 	call	win_unplace
 	xorl	%eax, %eax
 	ret
+/* r8 bytes at rdx go to the connection rcx, that waits > rax how many, less than 0 what went wrong. Who waits in send cannot look at anything else, and Wine does
+ * not always end it when the other side cuts the connection meanwhile (#1086). So it is asked for, and when it is not over at once we look at the connection
+ * 10 times each second. What goes at once costs the same as with send */
+win_send:
+	WIN	144				/* 56 the bytes  72 how many went  80 what is asked (32)  112 the row of poll  120 flags */
+	movq	%rcx, -8(%rbp)
+	movl	%r8d, 56(%rsp)
+	movq	%rdx, 64(%rsp)
+	xorps	%xmm0, %xmm0
+	movups	%xmm0, 80(%rsp)
+	movq	$0, 96(%rsp)
+	movq	ws_sent(%rip), %rax
+	movq	%rax, 104(%rsp)
+	leaq	56(%rsp), %rdx
+	movl	$1, %r8d
+	leaq	72(%rsp), %r9
+	movl	$0, 32(%rsp)
+	leaq	80(%rsp), %rax
+	movq	%rax, 40(%rsp)
+	movq	$0, 48(%rsp)
+	call	*ws_WSASend(%rip)
+	testl	%eax, %eax
+	je	8f
+	call	*ws_WSAGetLastError(%rip)
+	cmpl	$997, %eax			/* it is not over */
+	jne	7f
+1:	movq	ws_sent(%rip), %rcx
+	movl	$100, %edx
+	WCALL	wait
+	cmpl	$258, %eax
+	jne	3f
+	movq	-8(%rbp), %rax
+	movq	%rax, 112(%rsp)
+	movq	$0x10, 120(%rsp)
+	leaq	112(%rsp), %rcx
+	movl	$1, %edx
+	xorl	%r8d, %r8d
+	call	*ws_WSAPoll(%rip)
+	testw	$1, 122(%rsp)			/* who only stopped sending (2) still takes what we say */
+	je	1b
+	movq	-8(%rbp), %rcx
+	leaq	80(%rsp), %rdx
+	WCALL	cancel
+	movq	ws_sent(%rip), %rcx
+	movl	$-1, %edx
+	WCALL	wait
+3:	movq	-8(%rbp), %rcx
+	leaq	80(%rsp), %rdx
+	leaq	72(%rsp), %r8
+	xorl	%r9d, %r9d
+	leaq	120(%rsp), %rax
+	movq	%rax, 32(%rsp)
+	call	*ws_WSAGetOverlappedResult(%rip)
+	testl	%eax, %eax
+	jne	8f
+	call	*ws_WSAGetLastError(%rip)
+	cmpl	$995, %eax			/* we stopped it */
+	jne	7f
+	movl	$10054, %eax
+7:	call	win_neterr1
+	negl	%eax
+	cltq
+	jmp	9f
+8:	movl	72(%rsp), %eax
+9:	WOUT
 w_sendto:					/* r12 it  r13 from  r14 how much  r15 flags  and whom, his bytes */
 	call	win_conn
 	jc	w_nosock
@@ -6943,7 +7020,14 @@ w_sendto:					/* r12 it  r13 from  r14 how much  r15 flags  and whom, his bytes 
 	call	win_waits
 	popq	%rax
 	ret
-4:	movq	%rcx, %r15
+4:	movl	12(%rsi), %r10d			/* does it wait? */
+	andl	$2048, %r10d
+	cmpl	$44, w_nr(%rip)
+	jne	5f
+	movl	%r15d, %eax
+	andl	$64, %eax
+	orl	%eax, %r10d
+5:	movq	%rcx, %r15
 	movq	%r13, %rsi
 	movq	%r14, %rdx
 	call	win_touch
@@ -6969,7 +7053,15 @@ w_sendto:					/* r12 it  r13 from  r14 how much  r15 flags  and whom, his bytes 
 	movl	$1<<30, %r8d
 	cmpq	%r8, %r14
 	cmovbq	%r14, %r8
-	xorl	%r9d, %r9d
+	testl	%r10d, %r10d
+	jne	11f
+	subq	$8, %rsp
+	call	win_send
+	addq	$8, %rsp
+	testq	%rax, %rax
+	js	31f
+	ret
+11:	xorl	%r9d, %r9d
 	subq	$40, %rsp
 	call	*ws_send(%rip)
 	addq	$40, %rsp
@@ -6980,7 +7072,7 @@ w_sendto:					/* r12 it  r13 from  r14 how much  r15 flags  and whom, his bytes 
 3:	subq	$8, %rsp
 	call	win_neterr
 	addq	$8, %rsp
-	cmpq	$-108, %rax			/* it was closed */
+31:	cmpq	$-108, %rax			/* it was closed */
 	je	4f
 	ret
 4:	movq	$-32, %rax

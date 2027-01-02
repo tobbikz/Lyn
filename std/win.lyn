@@ -2,6 +2,7 @@ m/win
 i/x11
 i/w32
 i/font
+i/num
 i/sys
 
 /// A desktop window drawn by Lyn: our own pixels, letters and events. No library.
@@ -21,6 +22,7 @@ i/sys
 /// window block: 0 system window  8 surface  16 what the screen shows  24 clip depth
 ///   32 regular font  40 bold  48 mono  56 mono bold  64 clips, 32 bytes each (16)
 ///   600.. sized fonts, 8 bytes each: size * 4 + style   3616 1 it is of Windows (std/w32.lyn)
+///   3624.. the four fonts that it has when nobody asks for others
 
 f/g(h:I,o:I)>I/io{^ffi_get(h,o,8)}
 f/p(h:I,o:I,v:I)>I/io{^ffi_put(h,o,8,v)}
@@ -139,7 +141,67 @@ f/fonts(h:I)>I/io,fs{
   ?m!=a{r=font.fallback(m,a)}
   ?n!=a{?n!=m{r=font.fallback(n,a)}}
   r=mem_ints(h,32,a,b,m,n)
+  r=mem_ints(h,3624,a,b,m,n)
   ^1
+}
+
+/// the first family of a list ("JetBrains Mono, Fira Code") that is in this system, as style k (0 sans, 2 mono) and its bold. "sans" and "mono" are those that it
+/// has without asking. "" when it is there, else what was not found
+f/family(h:I,names:S,k:I)>S/io,fs{
+  ?str_trim(names)==""{^""}
+  %x~str_split(names,","){
+    one:=str_trim(x)
+    low:=str_lower(one)
+    ?low=="sans" or low=="sans-serif" or low=="mono" or low=="monospace"{
+      from:=3624
+      ?low=="mono" or low=="monospace"{from=3640}
+      _a:=mem_ints(h,32+k*8,g(h,from),g(h,from+8))
+      ^""
+    }
+    files:=font.find(one)
+    ?len(files)==2{
+      a:=font.open(get(files,0))
+      ?a!=0{
+        b:=a
+        ?get(files,1)!=get(files,0){
+          b=font.open(get(files,1))
+          ?b==0{b=a}
+        }
+        /// what it lacks comes from ours
+        _a:=font.fallback(a,g(h,3624+k*8))
+        ?b!=a{_a=font.fallback(b,a)}
+        _a=mem_ints(h,32+k*8,a,b)
+        ^""
+      }
+    }
+  }
+  ^names
+}
+/// the letters of the window from now on, by the names of their families; "" leaves those that are. > "", or the names that this system does not have: those letters
+/// stay as they were
+.f/theme(h:I,sans:S,mono:S)>S/io,fs{
+  lost:=family(h,sans,0)
+  other:=family(h,mono,2)
+  %i~range(0,368){
+    z:=g(h,600+i*8)
+    ?z!=0{_a:=font.free(z)+p(h,600+i*8,0)}
+  }
+  ?lost!="" and other!=""{^str_join([lost,other],", ")}
+  ^str_concat(lost,other)
+}
+/// how many times each second the screen where the window is draws, in thousandths: 59950, 165000. LYN_GUI_HZ says another number. 60000 when nobody knows
+.f/rate(h:I)>I/io{
+  v:=0
+  #num.int(env_get("LYN_GUI_HZ")){Some(n)>{v=n*1000} None>{
+    ?g(h,0)!=0{?g(h,3616)==1{v=w32.rate(g(h,0))}:{v=x11.rate(g(h,0))}}
+  }}
+  ?v<20000 or v>2000000{^60000}
+  ^v
+}
+/// it is going to draw many times in a row, or it is over: Windows wakes us in time only when somebody asks
+.f/brisk(h:I,on:B)>I/io{
+  ?g(h,3616)==1{^w32.brisk(g(h,0),on)}
+  ^0
 }
 
 /// own = 1: no system title bar, the program draws its own

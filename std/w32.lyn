@@ -67,6 +67,16 @@ f/call(h:I,k:I,a:L[I])>I/io{
   }
   ^c("win_call",[m(h,200+k*8),b,i])
 }
+/// what a function gets, each in its 8 bytes
+f/rooms(h:I,a:L[I])>I/io{
+  b:=m(h,24)
+  i:=0
+  %x~a{
+    _r:=ffi_put(b,i*8,8,x)
+    i=i+1
+  }
+  ^b
+}
 /// the same by its name: for what is not done many times
 f/do(h:I,n:S,a:L[I])>I/io{^call(h,index(n),a)}
 /// a text as Windows wants it: 2 bytes each letter
@@ -537,4 +547,34 @@ f/kept(h:I)>S/io{
   r:=p(h,24,k)
   r=do(h,"SetCursor",[k])
   ^s(h,56,kind)
+}
+
+/// ---- the screen ------------------------------------------------------------------
+
+/// how many times each second the screen where the window is draws, in thousandths, 0 when Windows does not say
+.f/rate(h:I)>I/io{
+  i:=ffi_mem(112)
+  r:=c("memset",[i,0,112])
+  /// MONITORINFOEXW: after 40 bytes, the name of the screen
+  r=ffi_put(i,0,4,104)
+  r=do(h,"GetMonitorInfoW",[do(h,"MonitorFromWindow",[g(h,0),2]),i])
+  /// DEVMODEW: 220 bytes, its size at 68 and how often at 184
+  d:=ffi_mem(228)
+  r=c("memset",[d,0,228])
+  r=ffi_put(d,68,2,220)
+  ask:=c("win_proc",[c("win_dll",["user32.dll"]),"EnumDisplaySettingsW"])
+  v:=0
+  ?ask!=0{?word(c("win_call",[ask,rooms(h,[i+40,0-1,d]),3]))!=0{v=ffi_get(d,184,4)}}
+  r=ffi_free(i)+ffi_free(d)
+  /// 0 and 1 are "what it has by itself"
+  ?v<2{^0}
+  ^v*1000
+}
+/// while something moves Windows wakes us each ms and not each 15
+.f/brisk(h:I,on:B)>I/io{
+  n:="timeEndPeriod"
+  ?on{n="timeBeginPeriod"}
+  k:=c("win_proc",[c("win_dll",["winmm.dll"]),n])
+  ?k==0{^0}
+  ^c("win_call",[k,rooms(h,[1]),1])
 }

@@ -1,5 +1,6 @@
 m/gui
 i/link
+i/num
 
 /// Builders for the interface host (std/host.lyn, written in Lyn): see docs/GUI_BAR.md.
 ///
@@ -34,10 +35,10 @@ f/host(what: S) > S / io,ffi {
 .f/start() > S / io { ^host("--daemon") }
 .f/stop() > S / io { ^host("--stop") }
 
-/// One round-trip: whole frame in, cells out. Says so when there is no host.
+/// One round-trip: whole frame in, cells out. Returns "" when all went well, "no host" when there is none, or what the host could not do, a line each:
+/// "operation 2 theme: no font called Nope". The first operation is 0. What a query could not do is in its cell: see failed.
 .f/send(f: S) > S / io,fs {
-  ?link.call(dir(), f)==true{ ^"" }
-  ^"no host"
+  ^link.told(dir(), f)
 }
 
 .f/cell(i: I) > S / io,fs {
@@ -53,8 +54,16 @@ f/host(what: S) > S / io,ffi {
   ^p
 }
 
+/// the answer as a number. 0 when the host gave none: there is no window nor canvas 0, and for the rest failed says whether it was an error
 .f/cell_i(i: I) > I / io,fs {
-  ^json_parse(cell(i))
+  #num.int(cell(i)){ Some(n) > { ^n } None > { ^0 } }
+}
+
+/// why query i could not be done ("one window at a time"), "" when it was
+.f/failed(i: I) > S / io,fs {
+  s := cell(i)
+  ?str_find(s, "ERR:")==0{ ^str_slice(s, 4, str_len(s)) }
+  ^""
 }
 
 /// ---- builders -------------------------------------------------------------
@@ -106,6 +115,9 @@ f/host(what: S) > S / io,ffi {
 .f/ping(f: S) > S { ^fin(f, o("ping", 0)) }
 .f/shutdown(f: S) > S { ^fin(f, o("shutdown", 0)) }
 
+/// the letters of the window, by the names of their families as the system has them: "JetBrains Mono", or several, and the first that is there is taken: "JetBrains
+/// Mono, Fira Code". "" leaves those that are, "sans" and "mono" are those of the beginning. When none of them is there, the letters stay as they were and send
+/// says so. get of "theme" says the same later
 .f/theme(f: S, sans: S, mono: S) > S {
   a := o("theme", 0)
   ?str_len(sans)>0{ a = ks(a, "sans", sans) }
@@ -113,7 +125,7 @@ f/host(what: S) > S / io,ffi {
   ^fin(f, a)
 }
 
-/// query -> window id
+/// query -> window id. The host has one window: while a program has it, another one gets 0 and failed says why
 .f/window_open(f: S, title: S, w: I, h: I) > S {
   a := ks(o("window_open", 0), "title", title)
   a = kn(a, "w", w)

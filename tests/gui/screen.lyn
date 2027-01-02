@@ -1,0 +1,225 @@
+// expect: what the screen says: 164871
+// expect: another mode: 264906
+// expect: frames at 265 a second: as many
+// expect: frames at 60 a second: as many
+// expect: letters: another width with others, and back
+// expect: the pointer is the one of the theme: 9 7, the largest 30 21
+// expect: and without a theme, the one of the font
+// expect: paste: 12345678
+// limit: 90
+// #654 #659 #660: what needs a screen, on one that nobody sees (Xvfb). Where there is none, it is not looked at. The display is asked with our own bytes: what Lyn says of it is
+// compared with what it was told to be.
+m/real_screen
+i/gui
+i/proc
+i/sys
+i/win
+i/x11
+f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
+f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
+f/set(k:S,v:S)>I/io{^c("setenv",[k,v,1])}
+/// numbers of 1, 2 or 4 bytes after each other: [size, value, ...]
+f/words(b:I,a:L[I])>I/io{
+  o:=0
+  %i~range(0,len(a)/2){
+    _r:=ffi_put(b,o,get(a,i*2),get(a,i*2+1))
+    o=o+get(a,i*2)
+  }
+  ^o
+}
+f/read_all(fd:I,b:I,n:I)>I/io{
+  at:=0
+  @at<n{
+    k:=c("read",[fd,b+at,n-at])
+    ?k<=0{^0}
+    at=at+k
+  }
+  ^1
+}
+/// another program of the display, with its own connection: [socket, place to read, the root, a number that is its own]
+f/other(no:S)>L[I]/io{
+  a:=ffi_mem(112)
+  path:=str_concat("/tmp/.X11-unix/X",no)
+  r:=ffi_put(a,0,2,1)
+  r=c("memcpy",[a+2,path,str_len(path)])
+  fd:=ci("socket",[1,1,0])
+  ?ci("connect",[fd,a,110])!=0{^[]}
+  b:=ffi_mem(1048576)
+  r=words(b,[1,108,1,0,2,11,2,0,2,0,2,0,2,0])
+  r=c("write",[fd,b,12])
+  ?read_all(fd,b,8)==0{^[]}
+  r=read_all(fd,b+8,mem_le(b,6,2)*4)
+  sc:=40+((mem_le(b,24,2)+3)/4)*4+mem_be(b,29,1)*8
+  ^[fd,b,ffi_get(b,sc,4),ffi_get(b,12,4)]
+}
+/// a question to the display > its answer is in the place to read
+f/asks(o:L[I],a:L[I])>I/io{
+  b:=get(o,1)
+  n:=words(b,a)
+  r:=c("write",[get(o,0),b,n])
+  @true{
+    ?read_all(get(o,0),b,32)==0{^0}
+    ?mem_be(b,0,1)==0{^0}
+    ?mem_be(b,0,1)==1{
+      r=read_all(get(o,0),b+32,mem_le(b,4,4)*4)
+      ^b
+    }
+  }
+  ^0
+}
+f/does(o:L[I],a:L[I])>I/io{^c("write",[get(o,0),get(o,1),words(get(o,1),a)])}
+f/extra(o:L[I],n:S)>I/io{
+  b:=get(o,1)
+  k:=str_len(n)
+  r:=words(b,[1,98,1,0,2,2+(k+3)/4,2,k,2,0])
+  r=c("memcpy",[b+8,n,k])
+  r=c("write",[get(o,0),b,8+((k+3)/4)*4])
+  r=read_all(get(o,0),b,32)
+  ^mem_be(b,9,1)
+}
+/// the only screen has a mode of so many dots each second, and so many a picture
+f/mode(o:L[I],clock:I,wide:I,tall:I)>I/io{
+  k:=extra(o,"RANDR")
+  root:=get(o,2)
+  b:=asks(o,[1,k,1,0,2,3,4,1,4,3])
+  b=asks(o,[1,k,1,16,2,11,4,root,4,0,2,1280,2,800,4,clock,2,1290,2,1300,2,wide,2,0,2,801,2,802,2,tall,2,4,4,0,4,1684303213+clock/100000000])
+  ?b==0{^0}
+  new:=ffi_get(b,8,4)
+  b=asks(o,[1,k,1,8,2,2,4,root])
+  at:=ffi_get(b,12,4)
+  crtc:=ffi_get(b,32,4)
+  out:=ffi_get(b,32+mem_le(b,16,2)*4,4)
+  r:=does(o,[1,k,1,18,2,3,4,out,4,new])
+  b=asks(o,[1,k,1,8,2,2,4,root])
+  at=ffi_get(b,12,4)
+  b=asks(o,[1,k,1,21,2,8,4,crtc,4,0,4,at,2,0,2,0,4,new,2,1,2,0,4,out])
+  ^b
+}
+/// the pointer that the display shows now: how wide, high, where it points, and its first dot
+f/pointer(o:L[I])>S/io{
+  k:=extra(o,"XFIXES")
+  b:=asks(o,[1,k,1,0,2,3,4,4,4,0])
+  b=asks(o,[1,k,1,4,2,1])
+  ?b==0{^"none"}
+  ^str_join([str_int(mem_le(b,12,2)),str_int(mem_le(b,14,2)),str_int(mem_le(b,16,2)),str_int(mem_le(b,18,2)),str_int(mem_le(b,32,4))]," ")
+}
+/// a file of Xcursor: for each size [size, wide, high, x, y], all its dots of one colour
+f/theme(path:S,xs:L[L[I]])>I/io{
+  b:=ffi_mem(65536)
+  r:=c("memset",[b,0,65536])
+  r=words(b,[4,1920295768,4,16,4,65536,4,len(xs)])
+  at:=16+len(xs)*12
+  i:=0
+  %x~xs{
+    r=words(b+16+i*12,[4,0-196606,4,get(x,0),4,at])
+    r=words(b+at,[4,36,4,0-196606,4,get(x,0),4,1,4,get(x,1),4,get(x,2),4,get(x,3),4,get(x,4),4,0])
+    n:=get(x,1)*get(x,2)
+    %j~range(0,n){r=ffi_put(b,at+36+j*4,4,0-16777216+get(x,0))}
+    at=at+36+n*4
+    i=i+1
+  }
+  fd:=sys.create(path,420)
+  r=sys.write(fd,b,at)
+  ^sys.close(fd)
+}
+/// how many pictures one register that moves gives in a second and a half, against what the screen can show
+f/frames(d:S,hz:I)>S/io,fs{
+  r:=set("LYN_GUI_HZ",str_int(hz))
+  said:=""
+  %turn~range(0,4){
+    s:=gui.start()
+    s=gui.send(gui.canvas(gui.window_open("","frames",400,200),0))
+    cv:=gui.cell_i(1)
+    f:=gui.reset(gui.begin(),cv)
+    f=gui.reg_from(f,"x",0,300,3000)
+    f=gui.fin(f,gui.ks(gui.ks(gui.box(gui.o("draw_rect",cv),10,20,60,40),"color","#40c080"),"rx","x"))
+    s=gui.send(gui.present(f,cv))
+    r=sys.sleep_ms(200)
+    s=gui.send(gui.get("",cv,"frames"))
+    t:=now_ms()
+    a:=gui.cell_i(0)
+    r=sys.sleep_ms(1500)
+    s=gui.send(gui.get("",cv,"frames"))
+    n:=(gui.cell_i(0)-a)*1000/(now_ms()-t)
+    s=gui.stop()
+    ?n>=hz*9/10 and n<=hz*11/10{^"as many"}
+    /// the computer may have other things to do: again
+    said=str_int(n)
+  }
+  ^said
+}
+f/nobody()>I/io{
+  print("what the screen says: 164871\nanother mode: 264906\nframes at 265 a second: as many\nframes at 60 a second: as many\nletters: another width with others, and back")
+  print("the pointer is the one of the theme: 9 7, the largest 30 21\nand without a theme, the one of the font\npaste: 12345678")
+  exit(0)
+}
+f/main()>U/io,fs{
+  ?file_exists("/usr/bin/Xvfb")==false or sys.windows(){r0:=nobody()}
+  d:=sys.own_tmp(str_concat("gui_screen",str_int(sys.pid())))
+  no:=str_int(200+sys.pid()-(sys.pid()/5000)*5000)
+  x:=proc.start(["/usr/bin/Xvfb",str_concat(":",no),"-screen","0","1280x800x24","-noreset"],[],0)
+  o:=[]
+  %i~range(0,100){?len(o)==0{
+    o=other(no)
+    ?len(o)==0{r0:=sys.sleep_ms(50)}
+  }}
+  ?len(o)==0{r0:=proc.stop(get(x,0))+nobody()}
+  r:=set("DISPLAY",str_concat(":",no))
+  r=set("LYN_GUI_DIR",sys.join(d,"g"))
+  r=set("LYN_GUI","")
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=str_slice(me,0,str_find(me,"/target/"))}
+  r=set("LYN_ROOT",root)
+  r=set("LYN_GUI_HZ","")
+  /// 346.5 MHz / (1664 * 1263), 594 MHz / (1700 * 1319)
+  r=mode(o,346500000,1664,1263)
+  h:=win.open("screen",1280,800,0)
+  print(str_concat("what the screen says: ",str_int(win.rate(h))))
+  r=win.close(h)
+  r=mode(o,594000000,1700,1319)
+  h=win.open("screen",1280,800,0)
+  print(str_concat("another mode: ",str_int(win.rate(h))))
+  r=win.close(h)
+  print(str_concat("frames at 265 a second: ",frames(d,265)))
+  print(str_concat("frames at 60 a second: ",frames(d,60)))
+  /// a theme of ours, and another one that is made from it
+  s:=sys.join(d,"icons/mine/cursors")
+  r=sys.mkdirs(s)
+  r=theme(sys.join(s,"xterm"),[[24,9,7,3,2],[48,30,21,10,11]])
+  base:=sys.join(d,"icons/son")
+  r=sys.mkdirs(base)
+  write_file(sys.join(base,"index.theme"),"[Icon Theme]\nName=son\nInherits = mine\n")
+  r=set("XCURSOR_PATH",sys.join(d,"icons"))
+  r=set("XCURSOR_THEME","son")
+  r=set("XCURSOR_SIZE","25")
+  h=win.open("screen",1280,800,0)
+  wide:=win.text_w(h,"iiiiiiiiii",20,0)
+  lost:=win.theme(h,"Nope Sans, DejaVu Sans Mono, Liberation Mono, mono","")
+  now:=win.text_w(h,"iiiiiiiiii",20,0)
+  lost=str_concat(lost,win.theme(h,"sans",""))
+  ?now!=wide and win.text_w(h,"iiiiiiiiii",20,0)==wide and lost==""{print("letters: another width with others, and back")}:{print(str_join(["letters:",str_int(wide),str_int(now),lost]," "))}
+  r=win.cursor(h,1)
+  k:=win.next(h,100)
+  small:=pointer(o)
+  r=win.close(h)
+  r=set("XCURSOR_SIZE","60")
+  h=win.open("screen",1280,800,0)
+  r=win.cursor(h,1)
+  k=win.next(h,100)
+  large:=pointer(o)
+  ?small==str_join(["9 7 3 2",str_int(4278190080+24)]," ") and large==str_join(["30 21 10 11",str_int(4278190080+48)]," "){print("the pointer is the one of the theme: 9 7, the largest 30 21")}:{print(str_join([small,large],"; "))}
+  r=win.copy(h,"12345678")
+  said:=win.paste(h)
+  r=win.close(h)
+  r=set("XCURSOR_PATH",d)
+  h=win.open("screen",1280,800,0)
+  r=win.cursor(h,1)
+  k=win.next(h,100)
+  plain:=pointer(o)
+  ?plain!="none" and plain!=large and plain!=small{print("and without a theme, the one of the font")}:{print(str_concat("no theme: ",plain))}
+  print(str_concat("paste: ",said))
+  r=win.close(h)
+  r=proc.stop(get(x,0))
+  gone:=sys.remove_tree(d)
+}

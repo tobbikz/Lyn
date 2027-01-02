@@ -25,6 +25,9 @@ i/gui
 ///   208 click y  216 clicks  224 waking names  232 how many  240 last snapshot size
 ///   248 focused window  256 the program waits: until when, 0 no  264 the mouse moved with a button down  272 since when it waits
 ///   280 how many programs it is for, -1 it does not end by itself  288 their processes, 27 at most
+///   512 what went wrong (4096 bytes)  520 bytes of it  528 the window was refused in this request  536 how many had the window when it was opened  544 they, 27
+///   768 the families asked for: sans  776 mono  784 what was not found of them  792 times painted  800 when the next one is due (us)  808 it is in many in a row
+///   816 how long the screen shows each one (us)  824 when that was asked
 /// name record, 72 bytes each: 0 scroll  8 edit  16 register  24 colour + 1  32 hover F
 ///   40 press F  48 focus F  56 awake  64 picture + 1
 /// canvas block: 0 commands  8 how many  16 room  24 regions  32 how many  40 room
@@ -37,7 +40,7 @@ i/gui
 /// region, 10 numbers: 0 name 1 x 2 y 3 w 4 h 5 kind 6 takes focus 7 cursor 8 action 9 inside
 ///   kinds: 0 area 1 button 2 drag 3 edit 4 scroll 5 none
 /// scroll: 0 x 8 y 16 w 24 h 32 offset 40 offset x 48 content 56 content w 64 bar 72 bar hot
-/// register: 0 now F  8 from F  16 to F  24 start  32 ms  40 linear
+/// register: 0 now F  8 from F  16 to F  24 start (us)  32 ms  40 linear
 
 f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 /// for functions that return a C int
@@ -53,8 +56,9 @@ f/canvas()>I/io{
   ^mem_ints(s,48,ffi_mem(65536),0,65536)*0+s
 }
 .f/make(headless:B)>I/io{
-  h:=ffi_mem(512)
+  h:=ffi_mem(1024)
   r:=mem_ints(h,24,ffi_mem(1024*72),1024,ffi_mem(4096),0,0,ffi_mem(8),1)
+  r=p(h,512,ffi_mem(4097))
   r=p(h,104,ffi_mem(2048))
   r=p(h,224,ffi_mem(4096))
   ?headless==true{
@@ -622,12 +626,20 @@ f/on_key(h:I,s:I,name0:S,mods:I,typed:S)>I/io{
 /// ---- animation ----------------------------------------------------------------
 
 /// a register eases to its target by itself; commands add it to x, y or use it as alpha
+/// now, in millionths of a second: at 265 frames each second they are 3.77 ms apart, and whole ms would not do
+f/us()>I/io{
+  t:=ffi_mem(16)
+  r:=c("clock_gettime",[1,t])
+  v:=g(t,0)*1000000+g(t,8)/1000
+  r=ffi_free(t)
+  ^v
+}
 f/reg_now(h:I,t:I,now:I)>F/io{
   to:=ffi_getf(t,16)
   ?ffi_getf(t,0)==to{^to}
   ms:=g(t,32)
   k:=1.0
-  ?ms>0{k=to_float(now-g(t,24))/to_float(ms)}
+  ?ms>0{k=to_float(now-g(t,24))/(to_float(ms)*1000.0)}
   ?k>=1.0{
     r:=ffi_putf(t,0,to)
     ^to
@@ -642,13 +654,13 @@ f/reg_now(h:I,t:I,now:I)>F/io{
 f/reg_value(h:I,n:I)>I/io{
   t:=name_get(h,n,16)
   ?t==0{^0}
-  x:=reg_now(h,t,now_ms())
+  x:=reg_now(h,t,us())
   ?x<0.0{^0-to_int(0.5-x)}
   ^to_int(x+0.5)
 }
 f/reg_set(h:I,n:I,to:I,from:I,has_from:B,ms:I,lin:I)>I/io{
   t:=g(rec(h,n),16)
-  now:=now_ms()
+  now:=us()
   r:=0
   x:=0.0
   ?t==0{
@@ -694,15 +706,15 @@ f/toward(h:I,t:I,o:I,on:B,k:F)>B/io{
   r=p(h,88,1)
   ^true
 }
-/// share of the way covered in dt ms with time constant c
+/// share of the way covered in dt us with time constant k ms
 f/share(dt:I,k:F)>F{
-  x:=to_float(dt)/k
+  x:=to_float(dt)/(k*1000.0)
   ^1.0-1.0/(1.0+x+x*x/2.0)
 }
 f/step(h:I,s:I)>I/io{
-  now:=now_ms()
+  now:=us()
   dt:=now-g(h,96)
-  ?dt>50{dt=50}
+  ?dt>50000{dt=50000}
   ?dt<1{dt=1}
   r:=p(h,96,now)
   r=p(h,88,0)
@@ -1167,6 +1179,9 @@ f/state(h:I,s:I,key:S)>S/io{
   ?key=="truncated"{^num(g(s,80))}
   ?key=="cmds"{^num(g(s,8))}
   ?key=="regions"{^num(g(s,32))}
+  ?key=="theme"{^str_concat("q",name_of(g(h,784)))}
+  ?key=="frames"{^num(g(h,792))}
+  ?key=="rate"{^num(win.rate(w))}
   dot:=str_find(key,".")
   ?dot<0{^"q"}
   what:=str_slice(key,0,dot)
@@ -1403,10 +1418,15 @@ f/exec(h:I,line:S,raw:S,has_raw:B)>S/io,fs{
   ?op=="ping"{^"qpong"}
   ?op=="shutdown"{r=p(h,16,1) ^""}
   ?op=="owner"{r=owner(h,map_or(j,"pid",0)) ^""}
-  ?op=="theme"{r=dirty(h) ^""}
+  ?op=="theme"{
+    lost:=theme(h,map_or(j,"sans",""),map_or(j,"mono",""))
+    ?lost!=""{^str_concat("etheme: no font called ",lost)}
+    ^""
+  }
   ?op=="window_open"{^open(h,j)}
   ?op=="canvas"{
-    ?g(h,184)==0{^"xno window"}
+    /// one that was refused the window does not draw in that of another program
+    ?g(h,184)==0 or g(h,528)==1{^"xno window"}
     ?g(h,152)==0{r=p(h,152,canvas())}
     ^"q2"
   }
@@ -1441,8 +1461,44 @@ f/ruler(h:I)>I/io,fs{
   ?g(h,248)==0{r:=p(h,248,win.headless(8,8))}
   ^g(h,248)
 }
+/// the letters asked for. The same as the last time costs nothing: a program may say it with each frame > what was not found
+f/theme(h:I,sans:S,mono:S)>S/io,fs{
+  a:=id(sans)
+  b:=id(mono)
+  ?g(h,768)==a and g(h,776)==b{^name_of(g(h,784))}
+  w:=ruler(h)
+  /// this system has no letters at all
+  ?w==0{^str_concat(sans,mono)}
+  lost:=win.theme(w,sans,mono)
+  r:=p(h,768,a)+p(h,776,b)+p(h,784,id(lost))+dirty(h)
+  ^lost
+}
+/// is the window of somebody who is still there? One that was opened by hand, or by who did not say its process, is
+f/taken(h:I)>B/io{
+  n:=g(h,536)
+  ?n<=0{^true}
+  %i~range(0,n){?there(g(h,544+i*8)){^true}}
+  ^false
+}
+/// the window goes, and with it all that the program that had it left here: names, texts, letters
+f/leave(h:I)>I/io{
+  r:=0
+  ?g(h,8)==0{r=win.close(g(h,0))}
+  new:=make(g(h,8)==1)
+  r=p(new,120,g(h,120))
+  /// for whom it is stays
+  r=c("memcpy",[new+280,h+280,224])
+  r=c("memcpy",[h,new,1024])
+  ^ffi_free(new)
+}
 f/open(h:I,j:Json)>S/io,fs{
-  ?g(h,184)==1{^"xone window at a time"}
+  ?g(h,184)==1{
+    ?taken(h){
+      r0:=p(h,528,1)
+      ^"xone window at a time"
+    }
+    r0:=leave(h)
+  }
   w:=map_or(j,"w",1280)
   z:=map_or(j,"h",800)
   x:=0
@@ -1451,6 +1507,10 @@ f/open(h:I,j:Json)>S/io,fs{
   r:=p(h,0,x)
   r=p(h,128,1)
   r=p(h,184,1)
+  n:=g(h,280)
+  r=p(h,536,n)
+  ?n>0{r=c("memcpy",[h+544,h+288,n*8])}
+  ?g(h,768)+g(h,776)!=0{_s:=win.theme(x,name_of(g(h,768)),name_of(g(h,776)))}
   ^"q1"
 }
 
@@ -1464,6 +1524,22 @@ f/piece(b:I,from:I,to:I)>S/io{
   s:=ffi_str(b+from)
   r=ffi_put(b,to,1,k)
   ^s
+}
+/// for who sent the request: what could not be done, and that is no answer of a query
+f/wrong_is(h:I,t:S)>I/io{
+  n:=g(h,520)
+  k:=str_len(t)
+  ?n+k+1>4096{^0}
+  r:=c("memcpy",[g(h,512)+n,t,k])
+  r=ffi_put(g(h,512),n+k,1,10)
+  ^p(h,520,n+k+1)
+}
+/// it, and it is over with
+.f/wrong(h:I)>S/io{
+  n:=g(h,520)
+  ?n==0{^""}
+  r:=p(h,520,0)
+  ^piece(g(h,512),0,n)
 }
 /// run every operation in memory (which has a spare byte after it). With a directory the
 /// answers go to dir/res.N; otherwise one JSON line each is printed. false: asked to stop
@@ -1481,6 +1557,7 @@ f/piece(b:I,from:I,to:I)>S/io{
   k:=""
   r:=0
   ch:=0
+  r=p(h,528,0)
   @i<n{
     ch=mem_be(b,i,1)
     ?ch<=32{i=i+1}:{
@@ -1517,7 +1594,11 @@ f/piece(b:I,from:I,to:I)>S/io{
           r=put(dir,cells,str_concat("ERR:",str_slice(ans,1,str_len(ans))))
           cells=cells+1
         }
-        ?k=="e"{print(str_join(["lyn gui: operation",str_int(count),str_slice(ans,1,str_len(ans))]," "))}
+        ?k=="e"{
+          k=str_join(["operation",str_int(count),str_slice(ans,1,str_len(ans))]," ")
+          print(str_concat("lyn gui: ",k))
+          r=wrong_is(h,k)
+        }
       }:{
         r=say(count,k,str_slice(ans,1,str_len(ans)))
       }
@@ -1621,15 +1702,29 @@ f/there(pid:I)>B/io{^ci("kill",[pid,0])==0}
   now:=now_ms()
   left:=t-now
   ?g(h,48)==g(h,56){?g(h,16)==0{
-    /// while something moves it is told too, but not more often than a person can see
-    ?g(h,88)+g(h,264)>0{?left>g(h,272)+30-now{left=g(h,272)+30-now}}
+    /// while something moves it is told too, once for each time that the screen shows something
+    ?g(h,88)+g(h,264)>0{
+      one:=(each(h)+999)/1000
+      ?left>g(h,272)+one-now{left=g(h,272)+one-now}
+    }
     ?left>0{^left}
   }}
   t=mem_ints(h,256,0,0)
   ^0
 }
+/// how long the screen shows each picture, in us. The window may go to another screen: it is asked again each second
+f/each(h:I)>I/io{
+  ?g(h,0)==0{^16667}
+  now:=now_ms()
+  ?g(h,816)==0 or now-g(h,824)>1000{
+    r:=p(h,816,1000000000/win.rate(g(h,0)))
+    r=p(h,824,now)
+  }
+  ^g(h,816)
+}
 /// what the window has to say, then paint when something changed. Returns how many ms the
-/// caller may wait before the next turn
+/// caller may wait before the next turn. While something moves it paints as many times each second as the screen shows: a clock that goes on from when the last
+/// one was due, and not from when it was ready
 .f/turn(h:I)>I/io,fs{
   ?g(h,8)==1{^1000}
   ?g(h,184)==0{^1000}
@@ -1651,12 +1746,35 @@ f/there(pid:I)>B/io{^ci("kill",[pid,0])==0}
     r=mem_ints(h,72,1-g(h,72),now)
     ?focused_edit(h,s)!=0{r=dirty(h)}
   }
-  ?g(h,168)+g(h,88)>0{
+  moving:=g(h,88)==1
+  ?moving{
+    /// what is left is for who calls, and the last bit of a ms is waited for here
+    left:=g(h,800)-us()
+    ?left>=1000{^left/1000}
+    ?left>0{r=c("usleep",[left])}
+  }
+  ?g(h,168)==1 or moving{
     r=paint(h)
     r=win.present(w)
+    r=p(h,792,g(h,792)+1)
   }
-  /// 60 times each second, with the 4 that painting takes
-  ?g(h,88)==1{^12}
+  ?g(h,88)==1{
+    ?g(h,808)==0{
+      r=win.brisk(w,true)
+      r=p(h,808,1)
+      r=p(h,800,us())
+    }
+    due:=g(h,800)+each(h)
+    now=us()
+    /// it was late: from now on
+    ?due<now{due=now}
+    r=p(h,800,due)
+    ^(due-now)/1000
+  }
+  ?g(h,808)==1{
+    r=win.brisk(w,false)
+    r=p(h,808,0)
+  }
   /// until the caret changes
   ?focused_edit(h,s)==0{^1000}
   now=530-(now_ms()-g(h,80))

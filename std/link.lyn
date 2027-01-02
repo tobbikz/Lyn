@@ -95,18 +95,22 @@ f/address(path:S)>I/io{
   ^out
 }
 /// send a request and wait until it is done; false when there is no host
-.f/call(dir:S,s:S)>B/io{
+.f/call(dir:S,s:S)>B/io{^told(dir,s)!="no host"}
+/// the same > what the host said went wrong, "" when nothing did, "no host" when there is none
+.f/told(dir:S,s:S)>S/io{
   fd:=dial(dir)
-  ?fd<0{^false}
+  ?fd<0{^"no host"}
   n:=str_len(s)
   b:=ffi_mem(n+1)
   r:=c("memcpy",[b,s,n])
   r=send(fd,b,n)
   r=c("shutdown",[fd,1])
-  @c("read",[fd,b,1])>0{r=0}
   r=ffi_free(b)
+  a:=all(fd)
   r=ci("close",[fd])
-  ^true
+  out:=str_trim(ffi_str(get(a,0)))
+  r=ffi_free(get(a,0))
+  ^out
 }
 /// wait for either socket, at most ms; b may be -1
 .f/wait(a:I,b:I,ms:I)>B/io{
