@@ -1536,6 +1536,17 @@ tx_tab:
 	TX	list_sort, 5, 0
 	TX	px_new, 1, 40
 	TX	px_free, 1, 40
+	TX	box, 0, 0
+	TX	box_get, 0, 0
+	TX	box_set, 0, 0
+	TX	box_at, 0, 0
+	TX	box_put, 0, 0
+	TX	box_push, 0, 0
+	TX	box_len, 1, 0
+	TX	box//at, 1, 0
+	TX	box//get, 1, 0
+	TX	box_find, 0, 0
+	TX	box_or, 0, 0
 	TX	sys_as, 6, 40
 	TX	sys_clock, 1, 40
 	TX	stack_new, 1, 40

@@ -3375,6 +3375,17 @@ sp_canon:
 	jne	.Lgk_cz0
 	movq	8(%rsp), %rax
 	movq	16(%rsp), %rcx
+	leaq	sp_box(%rip), %rdx		/* a box is only the same as itself */
+	cmpq	16(%rcx), %rdx
+	jne	21f
+	cmpq	16(%rax), %rdx
+	jne	.Lgk_cz0
+	movq	24(%rcx), %rdx
+	cmpq	24(%rax), %rdx
+	jne	.Lgk_cz0
+	jmp	.Lgk_cz1
+21:	cmpq	16(%rax), %rdx
+	je	.Lgk_cz0
 	leaq	sp_bytes(%rip), %rdx
 	cmpq	16(%rcx), %rdx
 	jne	2f
@@ -7225,6 +7236,17 @@ sp_tab:
 	.quad	n_pg_ask, h_pg_ask
 	.quad	n_map_or, h_map_or
 	.quad	mv_get, h_v_get
+	.quad	n_by_box, h_box
+	.quad	n_by_box_get, h_box_get
+	.quad	n_by_box_set, h_box_set
+	.quad	n_by_box_at, h_box_at
+	.quad	n_by_box_put, h_box_put
+	.quad	n_by_box_push, h_box_push
+	.quad	n_by_box_len, h_box_len
+	.quad	n_by_box_ati, h_box_ati
+	.quad	n_by_box_geti, h_box_geti
+	.quad	n_by_box_find, h_box_find
+	.quad	n_by_box_or, h_box_or
 	.quad	n_by_bytes, h_bytes
 	.quad	n_by_byte_at, h_byte_at
 	.quad	n_by_byte_put, h_byte_put

@@ -305,8 +305,8 @@ f/anew(c:C)>I/io,ffi{^ty(c.z,0,0,0,0)}
 /// the compact name of a type
 f/short(s:S)>S{
   i:=0
-  easy:=["int","float","string","bool","void","list","map","func","json","tensor","bytes","Verified","Inferred","Tainted"]
-  comp:=["I","F","S","B","U","L","M","Fn","Json","Ten","Bytes","V","Inf","Tn"]
+  easy:=["int","float","string","bool","void","list","map","func","json","tensor","bytes","box","Verified","Inferred","Tainted"]
+  comp:=["I","F","S","B","U","L","M","Fn","Json","Ten","Bytes","Box","V","Inf","Tn"]
   @i<len(easy){
     ?get(easy,i)==s{^get(comp,i)}
     i=i+1
@@ -315,8 +315,8 @@ f/short(s:S)>S{
 }
 f/long(s:S)>S{
   i:=0
-  easy:=["int","float","string","bool","void","list","map","func","json","tensor","bytes","Verified","Inferred","Tainted"]
-  comp:=["I","F","S","B","U","L","M","Fn","Json","Ten","Bytes","V","Inf","Tn"]
+  easy:=["int","float","string","bool","void","list","map","func","json","tensor","bytes","box","Verified","Inferred","Tainted"]
+  comp:=["I","F","S","B","U","L","M","Fn","Json","Ten","Bytes","Box","V","Inf","Tn"]
   @i<len(easy){
     ?get(comp,i)==s{^get(easy,i)}
     i=i+1
@@ -911,6 +911,7 @@ f/table()>L[S]{^["str_len:S>I","str_int:I>S","str_float:F>S","str_concat:S;S>S",
   "to_int:F>I","push:L[a];a>L[a]","get:L[a];I>a","get_or:L[a];I;a>a","list_set:L[a];I;a>L[a]","list_slice:L[a];I;I>L[a]","list_rev:L[a]>L[a]","list_sum:L[I]>I",
   "range:I;I>L[I]","map_new:>M[a,b]","map_set:M[a,b];a;b>M[a,b]","map_get:M[a,b];a>Option[b]","map_at:M[a,b];a>b","map_del:M[a,b];a>M[a,b]","map_or:M[a,b];a;b>b","keys:M[a,b]>L[a]","args:>L[S]",
   "env_get:S>S","exit:I>U/io","now_ms:>I","mem_rest:>I/io","sleep_ms:I>I","random_int:I;I>I","list_sort:L[a];?>L[a]","list_filter:L[a];Fn>L[a]","read_file:S>S/fs","write_file:S;S>S/fs","list_dir:S>L[S]/fs",
+  "box:a>Box[a]","box_get:Box[a]>a","box_set:Box[a];a>U","box_at:Box[a];?>?","box_put:Box[a];?;?>U","box_push:Box[L[a]];a>U","box_len:Box[a]>I","box_find:Box[M[S,a]];S>Option[a]","box_or:Box[M[S,a]];S;a>a",
   "bytes:a>Bytes","byte_at:Bytes;I>I","byte_put:Bytes;I;I>Bytes","bytes_cut:Bytes;I;I>Bytes","bytes_join:Bytes;Bytes>Bytes","big_at:Bytes;I;I>I","little_at:Bytes;I;I>I",
   "big_put:Bytes;I;I;I>Bytes","little_put:Bytes;I;I;I>Bytes","text_of:Bytes>Option[S]","read_bytes:S>Bytes/fs","write_bytes:S;Bytes>S/fs","mem_bytes:I;I>Bytes","bytes_mem:Bytes>I",
   "json_parse:S>Json","json_stringify:a>S","abs:I>I","dbg:a>a/io","sh_eval:S>S/io","proc_run:L[S];S>S/io","http_get:S>S/net"]}
@@ -1622,6 +1623,15 @@ f/place(c:C,n:I,force:B)>B/io,ffi{
   ?s!="Json"{fail(c,nd(z,n,1),str_join(["`[ ]` is for a list, a map, a string or bytes, and this is a ",say(c,a)],""))}
   ^true
 }
+/// is n b.value, of a box? Then how b is written, or ""
+f/boxed(o:W,n:I)>S/io,ffi{
+  c:=o.c
+  z:=c.z
+  ?n==0{^""}
+  ?nd(z,n,0)!=9{^""}
+  ?get(c.t,nd(z,n,1))!="value" or tname(c,nd(z,nd(z,n,2),6))!="Box" or map_or(c.recs,"Box",0)!=0{^""}
+  ^ex(o,nd(z,n,2))
+}
 f/text_or(first:B,a:S,b:S)>S{?first==true{^a} ^b}
 /// a.name of a record
 f/field(c:C,n:I,force:B)>B/io,ffi{
@@ -1644,11 +1654,17 @@ f/field(c:C,n:I,force:B)>B/io,ffi{
         x=nd(z,x,7)
       }
     }
+    ?found==0 and f=="value"{unify(c,a,con1(c,"Box",anew(c)))}
+    ?found==0 and f=="value"{^went(unify(c,t,arg(c,a,0)))}
     ?found<1{^true}
     _b:=unify(c,a,con(c,get(c.t,nd(z,found,1))))
     s=tname(c,a)
   }
   rec:=map_or(c.recs,s,0)
+  ?s=="Box" and rec==0{
+    ?f!="value"{fail(c,tok,str_join(["a box has only `value`, and here it is `",f,"`"],""))}
+    ^went(unify(c,t,arg(c,a,0)))
+  }
   ?rec>0{
     x:=nd(z,rec,2)
     @x>0{
@@ -2249,6 +2265,8 @@ f/plain(o:W,n:I)>S/io,ffi{
     x:=ex(o,a)
     ?nd(z,b,0)==62{^str_join([ours(c,tok,"bytes_cut"),"(",x,",",ex(o,nd(z,b,2)),",",ex(o,nd(z,b,3)),")"],"")}
     y:=ex(o,b)
+    in:=boxed(o,a)
+    ?in!="" and (s=="L" or s=="Bytes" or s=="M" and nd(z,n,8)!=2){^str_join([ours(c,tok,"box_at"),"(",in,",",y,")"],"")}
     ?s=="Bytes"{^str_join([ours(c,tok,"byte_at"),"(",x,",",y,")"],"")}
     ?s=="S"{
       ?nd(z,b,0)!=1 and nd(z,b,0)!=4{fail(c,tok,"the place in a string is a number or a variable: give it a name first")}
@@ -2264,6 +2282,7 @@ f/plain(o:W,n:I)>S/io,ffi{
         ?v=="L"{zero="[]"}
         ?v=="M"{zero="map_new()"}
         ?v=="Bytes"{zero="bytes(0)"}
+        ?in!=""{^str_join([ours(c,tok,"box_or"),"(",in,",",y,",",zero,")"],"")}
         ^str_join([ours(c,tok,"map_or"),"(",x,",",y,",",zero,")"],"")
       }
       ^str_join([ours(c,tok,"map_at"),"(",x,",",y,")"],"")
@@ -2274,6 +2293,8 @@ f/plain(o:W,n:I)>S/io,ffi{
   ?k==9{
     m:=mod_of(c,n)
     ?m!=""{^str_join([m,get(c.t,tok)],".")}
+    in:=boxed(o,n)
+    ?in!=""{^str_join([ours(c,tok,"box_get"),"(",in,")"],"")}
     ^str_join([side(o,a,9),name_of(c,tok)],".")
   }
   ?k==15{^str_concat(ex(o,a),"?")}
@@ -2351,6 +2372,8 @@ f/call_of(o:W,n:I)>S/io,ffi{
       ?s=="len"{
         ?t=="S"{^str_join(["str_len(",x,")"],"")}
         ?t=="M"{^str_join(["len(keys(",x,"))"],"")}
+        in:=boxed(o,nd(z,a,2))
+        ?in!=""{^str_join(["box_len(",in,")"],"")}
         ^str_join(["len(",x,")"],"")
       }
       ?s=="int"{
@@ -2361,6 +2384,16 @@ f/call_of(o:W,n:I)>S/io,ffi{
       ?t=="F"{^x}
       ?t=="S"{fail(c,nd(z,f,1),"a string may be no number: `float` takes an int")}
       ^str_join(["to_float(",x,")"],"")
+    }
+    /// what a box has is looked at where it is
+    ?a>0 and (s=="get" or s=="map_at" or s=="map_get" or s=="map_or"){
+      in:=boxed(o,nd(z,a,2))
+      ?in!=""{
+        f_:="box_at"
+        ?s=="map_get"{f_="box_find"}
+        ?s=="map_or"{f_="box_or"}
+        ^str_join([f_,"(",in,",",args_of(o,nd(z,a,7),false),")"],"")
+      }
     }
     ?map_or(c.cases,s,0)==0{^str_join([full(s),"(",args_of(o,a,false),")"],"")}
   }
@@ -2502,7 +2535,16 @@ f/set(o:W,n:I,v:S)>S/io,ffi{
   c:=o.c
   z:=c.z
   a:=nd(z,n,2)
+  in:=boxed(o,n)
+  ?in!=""{
+    /// push(box_get(b),x): one more in the same list
+    more:=str_join(["push(",ex(o,n),","],"")
+    ?str_find(v,more)==0 and str_find(v,str_concat("push(",more))<0{^str_join(["box_push(",in,",",str_slice(v,str_len(more),str_len(v))],"")}
+    ^str_join([ours(c,nd(z,n,1),"box_set"),"(",in,",",v,")"],"")
+  }
   ?nd(z,n,0)==10{
+    in=boxed(o,a)
+    ?in!="" and nd(z,nd(z,n,3),0)!=62{^str_join([ours(c,nd(z,n,1),"box_put"),"(",in,",",ex(o,nd(z,n,3)),",",v,")"],"")}
     ?tname(c,nd(z,a,6))=="Json" and tname(c,nd(z,nd(z,n,3),6))=="S"{fail(c,nd(z,n,1),"an object of JSON does not change: read it as a record with json_read, or make a map")}
     f:="list_set"
     ?tname(c,nd(z,a,6))=="M"{f="map_set"}
@@ -2550,6 +2592,15 @@ f/assign_of(o:W,n:I,pad:S)>L[L[S]]/io,ffi{
     ?nd(z,y,0)==11{
       s:=ex(o,x)
       q:=nd(z,y,2)
+      in:=boxed(o,a)
+      ?in!="" and same{
+        out:=[]
+        @q>0{
+          out=push(out,[at,str_join([pad,"box_push(",in,",",ex(o,nd(z,q,2)),")"],"")])
+          q=nd(z,q,7)
+        }
+        ^out
+      }
       @q>0{
         s=str_join(["push(",s,",",ex(o,nd(z,q,2)),")"],"")
         q=nd(z,q,7)
@@ -2838,7 +2889,7 @@ f/once(toks:L[L[S]],foreign:I,mods:M[S,S],found:L[S],notes:L[L[S]],file:S,lines:
   n:=len(toks)
   /// each name and its number
   ids:=map_new()
-  %s~["I","F","S","B","U","L","M","Fn","Json","Ten","Bytes","V","Inf","Tn","Option","Result"]{ids=map_set(ids,s,1)}
+  %s~["I","F","S","B","U","L","M","Fn","Json","Ten","Bytes","Box","V","Inf","Tn","Option","Result"]{ids=map_set(ids,s,1)}
   t:=[]
   %x~toks{
     t=push(t,get(x,1))

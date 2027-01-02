@@ -28,6 +28,7 @@ Every form of Lyn with one tested example. `tests/dogfood/syntax_reference.lyn` 
 | closure | `\|x\|x+1` · `\|a,b\|{…}` | A value; call it as `g(value)`. Its type is `Fn(I,S)>B`: what it takes, and what it gives ([below](#what-a-function-takes-and-gives-fnib)). |
 | List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | `[1,2,3]`, `get(xs, i)`, `get_or(xs, i, other)`, `map_new()`/`map_set`/`map_at`/`map_get`/`map_or`/`map_del`/`keys`, `tensor([...])`/`tensor_get`. `get_or(xs, i, other)` gives `other` when `i` is not in the list. `map_set` gives a map; the map that was passed in stays as it was. `keys(m)` walks the names. |
 | Bytes | `Bytes` | `bytes(16)`, `bytes("hi")`, `bytes([1,2])`, `byte_at(b,i)`, `byte_put(b,i,x)`, `bytes_cut(b,from,to)`, `bytes_join(a,b)`, `len(b)` ([below](#bytes)). |
+| Box | `Box[T]` | `box(x)`, `b.value`, `box_set(b,x)`, `box_put(b,i,x)`, `box_push(b,x)`, `box_at(b,i)`: one value that all who have the box see ([below](#a-box)). |
 | Epistemic | `V[T]` · `Inf[T]` · `Tn[T]` | Verified, Inferred, Tainted. A verifier returns `V[S,use]` (`use` is `path`, `sql`, `shell`, `program`, `html` or `url`). |
 | module value | `v/name:I=0` | It stays from one call to the next. Only its module uses it, with `/state` ([below](#what-a-module-remembers-v)). |
 | debug print | `dbg(x)` | Writes the file, the line, the expression and the value to standard error, and gives `x`. Needs `/io`. |
@@ -656,6 +657,58 @@ None
 - `big_at` of 1 to 7 bytes is never less than 0. With 8 bytes it is the `I` with those bits.
 - `==` compares what two of them have. `%x~b{…}` goes over the numbers. `json_stringify(b)` writes a list of numbers.
 - What `read_bytes` and `net.read_bytes` give comes from outside, and so does all that is made of it ([MARKS.md](MARKS.md)).
+
+## A box
+
+A value of Lyn does not change when another variable gets another one. A box is the exception that a program asks for: one value that all who have the box see. What a function does to it stays, and a large list that goes to a function is not copied to change it.
+
+```lyn
+m/boxes
+f/move(board:Box[L[I]],i:I)>U{box_put(board,i,7)}
+f/main()>U/io{
+  b:=box([0,0,0])
+  c:=b
+  move(c,1)
+  print(b.value)
+  x:=b.value
+  box_push(b,5)
+  print([x,b.value])
+  print([b==c,b==box([0,7,0,5]),b.value==[0,7,0,5]])
+}
+```
+```text
+[0, 7, 0]
+[[0, 7, 0], [0, 7, 0, 5]]
+[true, false, true]
+```
+
+| Call | What it does |
+|---|---|
+| `box(x)` | a new box with `x` in it: `Box[T]`, where `T` is the type of `x` |
+| `b.value` or `box_get(b)` | what is in it, as any other value: who has it does not see the changes that come after |
+| `box_set(b,x)` | the box has `x` from now on, of the same type |
+| `box_at(b,i)` | one thing of its list or of its `Bytes`, or of its map by its name |
+| `box_put(b,i,x)` | the same, to change it where it is. A name that its map has not is new |
+| `box_push(b,x)` | its list gets one more |
+| `box_len(b)` | how many things it has |
+| `box_find(b,k)` `box_or(b,k,other)` | `map_get` and `map_or` of its map |
+
+- There is no address, nothing to give back, and no box without a value. It lives while somebody has it, also after the function that made it.
+- A place that is not in the list is `E515`, when it is read and when it is changed.
+- `==` asks if it is the same box. `b.value==c.value` compares what they have.
+- A record may have a box, and a box a record. `box_put` changes the list of a box where it is, and one that is in a record of the box is copied: put the box in the record, `Game{board:box([..]) moves:0}`.
+- `b.value` gives all of a list, and the next change copies it once. To look at one thing use `box_at`. To read all of a list, `xs:=b.value` first: then it takes what a list takes, and `box_at` in a loop takes 4 to 8 times that.
+- Tasks of one process share it. Another process, as in `task.map`, has a copy.
+- `--check` does not tell one box from another when it looks where a value comes from: a text from outside that goes to one box may be in any ([MARKS.md](MARKS.md)).
+
+What it saves: `lyn tests/dogfood/box.lyn show`, where a function changes one number of a list. Times in ms, on a computer with 2 cores:
+
+| Numbers | Changes | The list goes and comes back | Its box | A record with the list | The record with boxes |
+|---|---|---|---|---|---|
+| 3 | 2,000,000 | 147 | 39 | 225 | 60 |
+| 100 | 200,000 | 125 | 3 | 140 | 11 |
+| 10,000 | 20,000 | 1334 | 1 | 1175 | 0 |
+| 100,000 | 2,000 | 1504 | 1 | 2703 | 1 |
 
 ## Epistemic types: `V`, `Inf` and `Tn`
 

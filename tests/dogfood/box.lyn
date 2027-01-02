@@ -1,0 +1,145 @@
+// expect: [box([1, 1, 3]), true, false, true]
+// expect: [[1, 1, 3, 0], [9, 1, 3, 4], 4, 4, box([1, 1, 3])]
+// expect: [{a:1}, {a:7,b:2}, 7, 5, true]
+// expect: [box(Bytes[0, 255, 0]), 255, 3]
+// expect: [Play{board:box([0, 1, 3, 4]),moves:box(1)}, true]
+// expect: [45, 4]
+// expect: ["a",[1]]
+// expect: still there: 1000
+// expect: box([box(..)])
+// expect: faster: a list and a record
+// expect: when it runs: E515 E515 E515 E517 E515 E319
+// expect: refused: E319 E319 E319 E319 E319 E325 E305 E340
+// expect: the easy form: [0,7,5] 1 true false 3 | {"a":1,"b":1} true | box(13)
+// expect: there and back: the same
+// expect: --aot: the same
+// limit: 90
+// #1251: a box is one value that all who have it see, and a list in it is changed where it is.   lyn tests/dogfood/box.lyn show   says what that saves
+m/box_test
+i/proc
+i/sys
+/// the same change in a list: it goes to a function and comes back, or it is in a box
+f/given(xs:L[I],i:I)>L[I]{^list_set(xs,i,i)}
+f/inside(b:Box[L[I]],i:I)>U{box_put(b,i,i)}
+r/Game{board:L[I] moves:I}
+r/Play{board:Box[L[I]] moves:Box[I]}
+f/move(g:Game,i:I)>Game{^Game{board:list_set(g.board,i,i) moves:g.moves+1}}
+f/play(g:Play,i:I)>U{
+  box_put(g.board,i,i)
+  box_set(g.moves,g.moves.value+1)
+}
+f/zeros(n:I)>L[I]{
+  xs:=[0]
+  %i~range(1,n){xs=push(xs,0)}
+  ^xs
+}
+/// ms of k changes: a list, its box, a record with it, the same with boxes
+f/times(n:I,k:I)>L[I]{
+  xs:=zeros(n)
+  t:=[now_ms()]
+  %i~range(0,k){xs=given(xs,mod(i,n))}
+  t=push(t,now_ms())
+  b:=box(zeros(n))
+  %i~range(0,k){inside(b,mod(i,n))}
+  t=push(t,now_ms())
+  g:=Game{board:zeros(n) moves:0}
+  %i~range(0,k){g=move(g,mod(i,n))}
+  t=push(t,now_ms())
+  p:=Play{board:box(zeros(n)) moves:box(0)}
+  %i~range(0,k){play(p,mod(i,n))}
+  t=push(t,now_ms())
+  assert(box_get(b)==xs and p.board.value==g.board and p.moves.value==g.moves)
+  ^[get(t,1)-get(t,0),get(t,2)-get(t,1),get(t,3)-get(t,2),get(t,4)-get(t,3)]
+}
+f/show()>U/io{
+  print("numbers  changes  a list  its box  a record  with boxes   ms")
+  %x~[[3,2000000],[100,200000],[10000,20000],[100000,2000]]{
+    print(str_join(list_map(push([x],times(get(x,0),get(x,1))),|l|str_join(list_map(l,|n|str_int(n))," "))," | "))
+  }
+}
+f/many(n:I)>I{
+  c:=box(0)
+  add:=|k|box_set(c,c.value+k)
+  %i~range(0,n){add(i)}
+  ^c.value
+}
+f/made(n:I)>Box[I]{^box(n)}
+f/id[T](b:Box[T])>T{b.value}
+f/code(said:S)>S{
+  i:=str_find(said,": E")
+  ?i<0{^"none"}
+  ^str_slice(said,i+2,i+6)
+}
+f/run(line:L[S])>S/io{^get(proc.run(line,[],"",20000),1)}
+f/main()>U/io,fs{
+  ?len(args())>0{show()}:{all_()}
+}
+f/all_()>U/io,fs{
+  b:=box([1,2,3])
+  c:=b
+  inside(c,1)
+  d:=box(b.value)
+  print([b,b==c,b==d,b.value==d.value])
+  x:=b.value
+  box_push(b,4)
+  box_put(b,0,9)
+  x=push(x,0)
+  print([x,b.value,box_len(b),box_at(b,3),d])
+  m:=box(map_set(map_new(),"a",1))
+  was:=m.value
+  box_put(m,"b",2)
+  box_put(m,"a",7)
+  print([was,m.value,box_at(m,"a"),box_or(m,"z",5),box_find(m,"z")==None])
+  y:=box(bytes(3))
+  box_put(y,1,255)
+  print([y,box_at(y,1),box_len(y)])
+  p:=Play{board:b moves:made(0)}
+  q:=p
+  play(q,0)
+  print([p,p==q])
+  print([many(10),id(box(3))+1])
+  print(json_stringify([box("a"),box([1])]))
+  /// it goes on after the function that made it, and after a lot of garbage
+  far:=list_map(range(0,1000),|i|box([i,i]))
+  junk:=0
+  %i~range(0,200000){junk=junk+str_len(str_concat("garbage ",str_int(i)))}
+  good:=0
+  %i~range(0,1000){
+    box_push(get(far,i),junk)
+    ?box_at(get(far,i),1)==i and box_at(get(far,i),2)==junk{good=good+1}
+  }
+  print(str_join(["still there: ",str_int(good)],""))
+  self:=box([])
+  box_push(self,self)
+  print(self)
+  /// a list in a box costs the same with 1,000 numbers and with 200,000. In a list that goes and comes back each one is copied
+  t:=times(200000,500)
+  ?get(t,1)*4<get(t,0) and get(t,3)*4<get(t,2){print("faster: a list and a record")}:{print(t)}
+  me:=sys.full("/proc/self/exe")
+  dir:=sys.own_tmp(str_concat("box",str_int(sys.pid())))
+  f:=sys.join(dir,"p.lyn")
+  out:=[]
+  %s~["box_put(b,3,1)","box_put(b,0-1,1)","print(box_at(b,3))","print(json_stringify(s))","print(sum(b,4))","print(sum(box(json_parse(\"[1,\\\"a\\\"]\")),2))"]{
+    _a:=write_file(f,str_join(["m/p\nf/sum(b:Box[L[I]],n:I)>I{s:=0 i:=0 @i<n{s=s+box_at(b,i) i=i+1} ^s}\nf/main()>U/io{\n  b:=box([1,2,3])\n  s:=box([])\n  box_push(s,s)\n  ",s,"\n}\n"],""))
+    out=push(out,code(run([me,f])))
+  }
+  print(str_join(["when it runs: ",str_join(out," ")],""))
+  out=[]
+  %s~["box_set(b,1)","box_put(b,0,\"a\")","box_push(b,\"a\")","box_put(box(1),0,1)","box_get(1)","b=box(\"a\")","print(b.val)","print(read_file(t.value))"]{
+    _a:=write_file(f,str_join(["m/p\nf/main()>U/io,fs{\n  b:=box([1,2,3])\n  t:=box(\"a\")\n  u:=t\n  box_set(u,taint(\"x\"))\n  ",s,"\n}\n"],""))
+    out=push(out,code(run([me,"--check",f])))
+  }
+  print(str_join(["refused: ",str_join(out," ")],""))
+  easy:="struct Game { box<list<int>> board, box<int> moves }\nfn play(Game g, i) {\n    g.board.value[i] = 7\n    g.moves.value += 1\n}\ng = Game(board: box([0, 0]), moves: box(0))\nb = g.board\nplay(g, 1)\nb.value += [5]\nprint(b.value, g.moves.value, b == g.board, b == box(b.value), len(b.value))\nm = box({\"a\": 1})\nm.value[\"b\"] = map_or(m.value, \"b\", 0) + 1\nprint(m.value, map_get(m.value, \"z\") == none)\nn = box(1)\nfor x in b.value { n.value += x }\nprint(n)\n"
+  _a:=write_file(f,easy)
+  said:=run([me,f])
+  print(str_join(["the easy form: ",str_join(str_split(str_trim(said),"\n")," | ")],""))
+  _a=write_file(f,run([me,"compact",f]))
+  _a=write_file(f,run([me,"easy",f]))
+  ?run([me,f])==said{print("there and back: the same")}:{print("there and back: another")}
+  _a=write_file(f,easy)
+  exe:=sys.join(dir,"p")
+  _a=run([me,"--aot",f,"-o",exe])
+  ?run([exe])==said{print("--aot: the same")}:{print("--aot: another")}
+  _b:=sys.remove_tree(dir)
+}

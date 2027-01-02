@@ -1,0 +1,23 @@
+module box_example
+
+// A box is one value that all who have the box see. A list in it is changed where it is, without a copy.
+fn move(box<list<int>> board, place, who) {
+    board.value[place] = who
+}
+
+fn main() {
+    points = box(1)
+    same = points
+    same.value = 5
+    print(points.value)
+
+    board = box([0, 0, 0])
+    move(board, 1, 7)
+    print(board.value)
+
+    // only the box is shared: a value that came out of it is as any other
+    copy = board.value
+    copy[0] = 9
+    print(copy, board.value)
+    print(points == same, board == box([0, 7, 0]))
+}

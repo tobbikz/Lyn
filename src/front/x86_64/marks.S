@@ -196,6 +196,7 @@ mk_piece: .skip	8				/* how big the next piece is */
 mk_room: .skip	8				/* memory for what is read: the last piece, where, its end */
 mk_at:	.skip	8
 mk_end:	.skip	8
+mk_boxes: .skip	F_SIZE				/* all the boxes: only its F_VAL and F_HAD */
 mk_me:	.skip	8				/* A_ */
 mk_sp:	.skip	8
 mk_say:	.skip	4				/* 1 something is wrong: say it */
@@ -335,6 +336,7 @@ mk_reset:
 	movq	$0, mk_me(%rip)
 	movl	$0, mk_when(%rip)
 	movq	$0, mk_recs(%rip)
+	movq	$0, F_VAL+mk_boxes(%rip)
 	movl	$0, mk_rdeep(%rip)
 	movl	$0, mk_ev(%rip)
 	movl	$0, mk_as(%rip)
@@ -5904,7 +5906,18 @@ mk_e:
 	.long	.Lml_j-.Lml_t, .Lml_k-.Lml_t, .Lml_l-.Lml_t, .Lml_m-.Lml_t, .Lml_n-.Lml_t, .Lml_o-.Lml_t, .Lml_p-.Lml_t, .Lml_q-.Lml_t, .Lml_r-.Lml_t
 	.long	.Lml_s-.Lml_t, .Lml_t0-.Lml_t, .Lml_u-.Lml_t, .Lml_v-.Lml_t, .Lml_w-.Lml_t, .Lml_x-.Lml_t, .Lml_y-.Lml_t, .Lml_z-.Lml_t, .Lml_g1-.Lml_t, .Lml_g2-.Lml_t, .Lml_v1-.Lml_t, .Lml_v2-.Lml_t
 	.text
-.Lml_v1: movq	32(%rbx), %rcx			/* what a module remembers: all that it ever got */
+.Lml_v1: movq	16(%rbx), %rcx			/* what is in a box: all that any box ever got, as nobody sees here which one it is */
+	cmpb	$'b', (%rcx)
+	jne	11f
+	leaq	mk_boxes(%rip), %rax
+	movl	$1, F_HAD(%rax)
+	movl	$0, mk_low(%rip)
+	movl	F_VAL(%rax), %eax
+	testl	%eax, %eax
+	jne	.Lme_out
+	movl	$CLEAN, %eax
+	jmp	.Lme_out
+11:	movq	32(%rbx), %rcx			/* what a module remembers: all that it ever got */
 	call	1f
 	movl	$1, F_HAD(%rax)
 	movl	$0, mk_low(%rip)		/* who reads it is looked at again when that gets more */
@@ -5912,11 +5925,21 @@ mk_e:
 	movl	4(%r13), %esi
 	call	mk_j
 	jmp	.Lme_out
-.Lml_v2: movq	40(%rbx), %rcx			/* and it gets one more */
+.Lml_v2: movq	16(%rbx), %rcx			/* and it gets one more. The last argument, and all that it has */
+	cmpb	$'b', (%rcx)
+	jne	21f
+	movl	-4(%r13,%r12,4), %edi
+	call	mk_flat
+	movl	%eax, %esi
+	leaq	mk_boxes(%rip), %r12
+	movl	F_VAL(%r12), %edi
+	jmp	22f
+21:	movq	40(%rbx), %rcx
 	call	1f
 	movq	%rax, %r12
 	movl	F_VAL(%rax), %edi
 	movl	4(%r13), %esi
+22:
 	call	mk_j
 	cmpl	F_VAL(%r12), %eax
 	je	2f
@@ -7352,7 +7375,7 @@ mk_names:
 	.endr
 	.endm
 	MK	z-, str_int, str_float, oracle_add, py_math_isqrt, py_json_dumps_int				/* a text of digits, or the program ends: only a number gets there, whatever its head says */
-	MK	c-, defer?, len, str_len, str_find, str_count, str_contains, json_ok, file_exists, is_tainted, is_foreign, exit, now_ms, assert, range, args, env_get, random_int, random_seed
+	MK	c-, box_len, defer?, len, str_len, str_find, str_count, str_contains, json_ok, file_exists, is_tainted, is_foreign, exit, now_ms, assert, range, args, env_get, random_int, random_seed
 	MK	w-, ffi_mem
 	MK	x-, ffi_put, ffi_putf
 	MK	c-, ffi_free, mem_same, mem_rev, mem_xor, mem_aes, mem_sha, mem_chacha, mem_stretch, mem_unb64, mem_poly, mem_ghash, mem_slh, mem_sponge
@@ -7387,8 +7410,8 @@ mk_names:
 	MK	o-, map_or
 	MK	{-, map_get
 	MK	k-, keys
-	MK	}-, v//get
-	MK	~-, v//put
+	MK	}-, v//get, box_get, box_at, box//get, box//at, box_find, box_or
+	MK	~-, v//put, box, box_set, box_put, box_push
 	MK	h-, ffi_sym
 	MK	i-, ffi_call, ffi_int, ffi_callf
 	MK	t-, ffi_str

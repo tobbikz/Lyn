@@ -1,4 +1,4 @@
-// expect: files: 50, crooked: 0
+// expect: files: 51, crooked: 0
 // expect: a crooked one is seen: 1, a straight one: 0
 // expect: what ffi calls has its stack where it has to be: 0 wrong
 // limit: 60

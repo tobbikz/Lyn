@@ -177,7 +177,28 @@ json_val:
 	popq	%r14
 	popq	%r14
 	jmp	.Ljv_ret
+.Ljv_box:					/* a box: what is in it */
+	movq	24(%rbx), %rbx
+	cmpl	$0, 40(%rbx)
+	jne	1f
+	movl	$1, 40(%rbx)
+	subq	$48, %rsp
+	movq	%rsp, %rdi
+	movq	%rbx, %rsi
+	call	nat_cellval
+	movq	%rsp, %rdi
+	movq	%r12, %rsi
+	call	json_val
+	addq	$48, %rsp
+	movl	$0, 40(%rbx)
+	jmp	.Ljv_ret
+1:	leaq	jv_self(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
 .Ljv_rec:
+	leaq	sp_box(%rip), %rax
+	cmpq	%rax, 16(%rbx)
+	je	.Ljv_box
 	leaq	sp_bytes(%rip), %rax
 	cmpq	%rax, 16(%rbx)
 	jne	1f
@@ -834,6 +855,7 @@ json_deep:
 n_jstring: .string "json_stringify"
 n_jparse: .string "json_parse"
 jv_u:	.string	"%d"
+jv_self: .string "E517: a box that has itself cannot be JSON"
 j_toodeep: .string "E324: %s: there is too much inside of something else: the limit is 20000"
 	.text
 

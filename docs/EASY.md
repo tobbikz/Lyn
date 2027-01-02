@@ -498,6 +498,8 @@ The first `x = ...` in a function makes the variable; a later `x = ...` changes 
 | `map_at(m,"a")` | `m["a"]` |
 | `map_set(m,"a",2)` | `m["a"] = 2` |
 | `a-a/b*b` | `a % b` |
+| `box_get(b)`, `box_set(b,5)` | `b.value`, `b.value = 5` |
+| `box_at(b,0)`, `box_put(b,0,5)`, `box_push(b,5)` | `b.value[0]`, `b.value[0] = 5`, `b.value += [5]` |
 | `byte_at(b,0)`, `b=byte_put(b,0,7)` | `b[0]`, `b[0] = 7` |
 | `bytes_cut(b,8,16)`, `bytes_join(a,b)` | `b[8..16]`, `a + b` |
 | `^str_concat("hi",name)` | `return "hi" + name` or `return "hi {name}"` |
@@ -506,7 +508,7 @@ The first `x = ...` in a function makes the variable; a later `x = ...` changes 
 | `str_upper`, `str_lower`, `str_split`, `str_trim`, `str_join`, `str_replace` | `upper`, `lower`, `split`, `trim`, `join`, `replace` |
 | `str_find`, `str_slice`, `str_int`, `sys.there` | the same names |
 
-Every compact name still works, so `str_contains(s, t)` and `contains(s, t)` mean the same thing. The short names above are aliases the easy form knows. `len` works on strings, lists, maps and bytes. `str_find`, `str_slice`, `str_int`, `str_float`, `str_concat` and the `sys.*` calls keep their compact names unless the table above names a short form.
+Every compact name still works, so `str_contains(s, t)` and `contains(s, t)` mean the same thing. The short names above are aliases the easy form knows. `len` works on strings, lists, maps and bytes, and on `b.value` of a box. `str_find`, `str_slice`, `str_int`, `str_float`, `str_concat` and the `sys.*` calls keep their compact names unless the table above names a short form.
 
 `g:=|x|x+1` becomes `g = (x) => x + 1`. A block body is `(x) => { return x + 1 }`, and a nested function is `fn g(x) { return x + 1 }`. A function inside another can read variables outside it, but it cannot change them; a list or map change gives that variable a new value and other variables keep the old one.
 
@@ -667,12 +669,54 @@ f/main()>U/io{
 zero
 ```
 
+## A box
+
+`box(x)` is one value that all who have the box see. A function that gets it changes the same one, and a large list is not copied.
+
+```easy
+fn move(box<list<int>> board, i) {
+    board.value[i] = 7
+}
+b = box([0, 0, 0])
+c = b
+move(c, 1)
+b.value += [5]
+print(b.value, len(b.value))
+x = b.value
+x[0] = 9
+print(x, b.value)
+print(b == c, b == box(b.value))
+```
+
+```lyn
+m/boxes
+f/move(board:Box[L[I]],i:I)>U{box_put(board,i,7)}
+f/main()>U/io{
+  b:=box([0,0,0])
+  c:=b
+  move(c,1)
+  box_push(b,5)
+  print(str_join([json_stringify(b.value),str_int(box_len(b))]," "))
+  x:=b.value
+  x=list_set(x,0,9)
+  print(str_join([json_stringify(x),json_stringify(b.value)]," "))
+  print(str_join([json_stringify(b==c),json_stringify(b==box(b.value))]," "))
+}
+```
+```text
+[0,7,0,5] 4
+[9,7,0,5] [0,7,0,5]
+true false
+```
+
+Only the box is shared: `x` above is a list as any other. Its type is `box<list<int>>`. It always has a value, and there is nothing to free. [SYNTAX.md](SYNTAX.md#a-box) has the rest, and what it saves.
+
 ## What stays as in Lyn
 
 - `7 / 2` is `3`, and `-7 % 2` is `-1`, as in C++.
 - A condition is `true` or `false`. 0, `""` and an empty list are not false, so that a mistake is not read as a question: write `n == 0`, `s != ""` or `len(xs) == 0`, as `--check` says.
 - Changing a list or a map gives that variable a new value. Other variables keep the old one. A function inside another cannot change the variables outside it.
-- There are no classes, inheritance, exceptions or pointers.
+- There are no classes, inheritance or exceptions. There are no pointers with `&` and `*`: what several parts of a program change together goes in a [box](#a-box).
 
 ## Going back and forth
 
