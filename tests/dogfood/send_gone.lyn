@@ -1,0 +1,36 @@
+// expect: 300 times, and it went on each time
+// limit: 60
+// #1086: who sends much to somebody who closes in the middle gets an answer, and does not wait without end.
+m/send_gone
+i/net
+i/sys
+f/sure[T](r:Result[T,S])>T/io{
+  #r{Ok(v)>{^v} Err(e)>{print(e)}}
+  exit(1)
+}
+f/main()>U/io,ffi,net{
+  l:=sure(net.listen(0))
+  port:=net.port_of(l)
+  me:=ffi_int(ffi_sym(0,"fork"),[])
+  ?me==0{
+    r0:=ffi_call(ffi_sym(0,"prctl"),[1,9])
+    line:="0123456789abcdef"
+    @str_len(line)<3000000{line=str_concat(line,line)}
+    @true{
+      fd:=sure(net.accept(l))
+      ok:=net.say(fd,line)
+      r:=net.close(fd)
+    }
+  }
+  n:=0
+  late:=0
+  %i~range(0,300){
+    fd:=sure(net.dial("127.0.0.1",port,2000))
+    h:=net.reader(fd,3000)
+    ?net.need(h,100+i*7){n=n+1}:{late=late+1}
+    r:=net.free(h)+net.close(fd)
+    ?late>2{i=300 break}
+  }
+  r:=ffi_int(ffi_sym(0,"kill"),[me,9])
+  ?late==0{print(str_concat(str_int(n)," times, and it went on each time"))}:{print(str_join(["it stopped after",str_int(n)]," "))}
+}

@@ -1,0 +1,49 @@
+// expect: the first: 1
+// expect: the second: 0, one window at a time
+// expect: its canvas: 0, no window
+// expect: what was wrong: operation 0 theme: no font called Nope Sans
+// expect: get says the same: Nope Sans
+// expect: and with one that is there, nothing
+// expect: one that ended leaves the window: 1, 2
+// limit: 60
+// #658 #660: the host has one window. Who asks for a second one gets an error that it can read, and not a stop. The window of a program that ended, also by force, is for the next one.
+// Letters that the system does not have are said, and not forgotten.
+m/second_window
+i/gui
+i/proc
+i/sys
+f/set(k:S,v:S)>I/io,ffi{^ffi_call(ffi_sym(0,"setenv"),[k,v,1])}
+f/open()>S{^gui.canvas(gui.window_open("","t",200,100),0)}
+f/main()>U/io,fs{
+  d:=sys.own_tmp(str_concat("gui_second",str_int(sys.pid())))
+  r:=set("LYN_GUI","dump")
+  r=set("LYN_GUI_DIR",sys.join(d,"g"))
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=str_slice(me,0,str_find(me,"/target/"))}
+  r=set("LYN_ROOT",root)
+  s:=gui.start()
+  s=gui.send(open())
+  print(str_concat("the first: ",str_int(gui.cell_i(0))))
+  cv:=gui.cell_i(1)
+  s=gui.send(open())
+  print(str_join(["the second: ",str_int(gui.cell_i(0)),", ",gui.failed(0)],""))
+  print(str_join(["its canvas: ",str_int(gui.cell_i(1)),", ",gui.failed(1)],""))
+  print(str_concat("what was wrong: ",gui.send(gui.theme("","Nope Sans",""))))
+  s=gui.send(gui.get("",cv,"theme"))
+  print(str_concat("get says the same: ",gui.cell(0)))
+  s=gui.send(gui.get(gui.theme("","Nope Sans, sans","mono"),cv,"theme"))
+  print(str_join(["and with one that is there, nothing",s,gui.cell(0)],""))
+  s=gui.stop()
+  /// another program takes the host and the window, and is ended by force. What it asks is done before the host sees that nobody is left
+  prog:=sys.join(d,"one.lyn")
+  write_file(prog,"m/one\ni/gui\ni/sys\nf/main()>U/io,fs{r:=gui.start() r=gui.send(gui.window_open(\"\",\"o\",200,100)) print(\"up\") k:=sys.sleep_ms(30000)}\n")
+  one:=proc.start([me,"--eval",prog],[],0)
+  ok:=proc.ready([get(one,2)],10000)
+  s=gui.start()
+  k:=proc.stop(get(one,0))
+  s=gui.send(open())
+  print(str_join(["one that ended leaves the window: ",str_int(gui.cell_i(0)),", ",str_int(gui.cell_i(1))],""))
+  s=gui.stop()
+  gone:=sys.remove_tree(d)
+}

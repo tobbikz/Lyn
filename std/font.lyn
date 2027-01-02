@@ -1,5 +1,6 @@
 m/font
 i/cff
+i/sys
 
 /// TrueType and PostScript outlines read by Lyn: glyphs for px_text.
 ///   f := font.open("/path/font.ttf")        0 when it is not a usable font
@@ -123,6 +124,164 @@ f/pick_cmap(f:I,d:I,t:I)>I/io{
   ^f
 }
 .f/fallback(f:I,other:I)>I/io{^p(f,96,other)}
+
+/// ---- a font by its name -------------------------------------------------------
+
+/// letters and digits only, small: "JetBrains Mono" is "jetbrainsmono"
+f/plain(t:S)>S{
+  out:=""
+  low:=str_lower(t)
+  %i~range(0,str_len(low)){
+    x:=str_packed(low,i)/8
+    ?x>=97 and x<=122 or x>=48 and x<=57{out=str_concat(out,str_chr(x))}
+  }
+  ^out
+}
+/// where the fonts are, those of the person first
+f/shelves()>L[S]/io{
+  out:=[]
+  home:=env_get("HOME")
+  ?sys.windows(){
+    own:=env_get("LOCALAPPDATA")
+    ?own!=""{out=push(out,str_concat(str_replace(own,"\\","/"),"/Microsoft/Windows/Fonts"))}
+    d:=env_get("SystemRoot")
+    ?d==""{d="C:/Windows"}
+    ^push(out,str_concat(str_replace(d,"\\","/"),"/Fonts"))
+  }
+  own:=env_get("XDG_DATA_HOME")
+  ?own!=""{out=push(out,str_concat(own,"/fonts"))}
+  ?home!=""{
+    out=push(out,str_concat(home,"/.local/share/fonts"))
+    out=push(out,str_concat(home,"/.fonts"))
+  }
+  ^push(push(out,"/usr/local/share/fonts"),"/usr/share/fonts")
+}
+/// a name that a folder has is one of it, and not a way to another place
+f/inside(d:S,x:Tn[S])>V[S,path]{
+  assert(str_find(x,"/")<0)
+  ^str_join([d,x],"/")
+}
+/// every .ttf, .otf and .ttc below them
+f/stock(dirs:L[S],deep:I)>L[S]/io,fs{
+  out:=[]
+  %d~dirs{
+    more:=[]
+    names:=[]
+    ?sys.is_dir(d){names=list_dir(d)}
+    %x~names{
+      way:=inside(d,x)
+      n:=str_len(x)
+      end:=""
+      ?n>4{end=str_lower(str_slice(x,n-4,n))}
+      ?end==".ttf" or end==".otf" or end==".ttc"{out=push(out,way)}:{?sys.is_dir(way){more=push(more,way)}}
+    }
+    ?len(more)>0 and deep<8{%x~stock(more,deep+1){out=push(out,x)}}
+  }
+  ^out
+}
+/// what a file says of itself: is it of the family `want` (plain)? > its weight, 400 as a rule and 700 bold; 0 it is another one, or slanted or narrow
+f/weight_as(path:S,want:S)>I/io,fs,ffi{
+  fd:=ffi_int(ffi_sym(0,"open"),[path,0])
+  ?fd<0{^0}
+  n:=c("lseek",[fd,0,2])
+  d:=0-1
+  ?n>1000{d=c("mmap",[0,n,1,2,fd,0])}
+  _a:=ffi_int(ffi_sym(0,"close"),[fd])
+  ?d==0-1{^0}
+  w:=weight_of(d,n,want)
+  _a=c("munmap",[d,n])
+  ^w
+}
+f/weight_of(d:I,n:I,want:S)>I/io{
+  base:=0
+  ?u4(d,0)==1953784678{base=u4(d,12)}
+  ?base+12>n{^0}
+  ?base+12+u2(d,base+4)*16>n{^0}
+  t:=table(d,base,1851878757)
+  ?t==0{^0}
+  at:=t
+  ?at<0 or at+6>n{^0}
+  many:=u2(d,at+2)
+  text:=at+u2(d,at+4)
+  ?at+6+many*12>n{^0}
+  mine:=false
+  i:=0
+  @i<many and mine==false{
+    r:=at+6+i*12
+    what:=u2(d,r+6)
+    size:=u2(d,r+8)
+    from:=text+u2(d,r+10)
+    /// 1 the family, 16 the same when it has more than four styles; in Windows' way, or the old one of a byte each letter
+    ?(what==1 or what==16) and from+size<=n{
+      step:=1
+      ?u2(d,r)!=1{step=2}
+      said:=""
+      k:=step-1
+      @k<size{
+        x:=mem_be(d,from+k,1)
+        ?step==2 and mem_be(d,from+k-1,1)!=0{x=0}
+        ?x>=65 and x<=90{x=x+32}
+        ?x>=97 and x<=122 or x>=48 and x<=57{said=str_concat(said,str_chr(x))}
+        k=k+step
+      }
+      mine=said==want
+    }
+    i=i+1
+  }
+  ?mine==false{^0}
+  o:=table(d,base,1330851634)
+  ?o==0{^400}
+  at=o
+  ?at<0 or at+64>n{^400}
+  ?u2(d,at+62)-(u2(d,at+62)/2)*2==1{^0}
+  ?u2(d,at+6)!=5{^0}
+  w:=u2(d,at+4)
+  ?w<1{^400}
+  ^w
+}
+/// the files of a family, as the system has it: [the regular one, the bold one]. The same twice when it has no bold; [] when it is not there. A name with a / is a
+/// file of its own
+.f/find(family:S)>L[S]/io,fs{
+  ?str_contains(family,"/"){
+    ?file_exists(family)==false{^[]}
+    ^[whole(family),whole(family)]
+  }
+  want:=plain(family)
+  ?want==""{^[]}
+  all:=stock(shelves(),0)
+  /// first those whose file is called so; when none is, all of them are asked
+  some:=[]
+  others:=[]
+  %x~all{?str_contains(plain(sys.base(x)),want){some=push(some,x)}:{others=push(others,x)}}
+  found:=nearest(some,want)
+  ?len(found)>0{^found}
+  ^nearest(others,want)
+}
+f/nearest(files:L[S],want:S)>L[S]/io,fs{
+  a:=""
+  b:=""
+  far:=100000
+  bold:=100000
+  %x~files{
+    w:=weight_as(x,want)
+    ?w>0{
+      one:=w-400
+      ?one<0{one=0-one}
+      ?one<far{a=x far=one}
+      two:=w-700
+      ?two<0{two=0-two}
+      ?w>=600 and two<bold{b=x bold=two}
+    }
+  }
+  ?a==""{^[]}
+  ?b==""{b=a}
+  ^[whole(a),whole(b)]
+}
+/// a file that was found below a folder of fonts, by the names that it has
+f/whole(p:Tn[S])>V[S,path]{
+  assert(str_contains(p,"/../")==false)
+  ^p
+}
 
 /// character to glyph number, 0 when the font does not have it
 f/glyph_of(f:I,cp:I)>I/io{
@@ -373,6 +532,11 @@ f/outline(f:I,i:I,acc:I,s:F,ox:F,oy:F,deep:I)>I/io{
   r=p(z,24,a+to_int(to_float(g(f,80))*s+0.5))
   r=p(z,32,percent)
   ^z
+}
+/// a sized font that nobody draws with any more
+.f/free(z:I)>I/io{
+  %i~range(0,4096){_a:=ffi_free(g(z,64+i*32+16))}
+  ^ffi_free(z)
 }
 .f/ascent(z:I)>I/io{^g(z,16)}
 .f/line(z:I)>I/io{^g(z,24)}
