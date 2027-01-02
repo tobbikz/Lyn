@@ -596,6 +596,8 @@ jres:
 	je	44f
 	cmpl	$K_BYPUT, %ecx
 	je	5f
+	cmpl	$K_BOX, %ecx
+	jae	5f
 	cmpl	$K_BYAT, %ecx
 	jae	42f
 	cmpl	$K_SLICE, %ecx
@@ -758,6 +760,10 @@ jkit0:
 	.set	K_BYBIG, 33
 	.set	K_BYLIT, 34
 	.set	K_BYPUT, 35
+	.set	K_BOXAT, 36				/* box.S: those that give an Int, */
+	.set	K_BOXGET, 37
+	.set	K_BOXLEN, 38
+	.set	K_BOX, 39				/* and the others, in the order of jboxes: from here on */
 	.set	K_BIT, 0x80				/* bits and what is left of a division: from here on, by which one: 0 or 1 xor 2 and 3 shl 4 shr 5 shr0 6 mod 7 not */
 jk_names:
 	JK	K_BE, mem_be
@@ -781,6 +787,17 @@ jk_names:
 	JK	K_BYBIG, big_at
 	JK	K_BYLIT, little_at
 	JK	K_BYPUT, byte_put
+	JK	K_BOX+0, box
+	JK	K_BOX+1, box_get
+	JK	K_BOX+2, box_set
+	JK	K_BOX+3, box_at
+	JK	K_BOX+4, box_put
+	JK	K_BOX+5, box_push
+	JK	K_BOXAT, box//at
+	JK	K_BOXGET, box//get
+	JK	K_BOXLEN, box_len
+	JK	K_BOX+6, box_find
+	JK	K_BOX+7, box_or
 	JK	K_VGET, v//get
 	JK	K_VPUT, v//put
 	JK	K_STRICT, str_contains
@@ -3457,6 +3474,8 @@ jcall:
 .Ljl_words:
 	cmpl	$K_CODE, %eax
 	je	.Ljl_num
+	cmpl	$K_BOX, %eax
+	jae	.Ljl_box
 	cmpl	$K_BYPUT, %eax
 	je	.Ljl_byput
 	cmpl	$K_BYAT, %eax
@@ -3540,6 +3559,45 @@ jcall:
 	movq	%r13, %rdi
 	call	jcallq
 	jmp	.Ljl_out
+.Ljl_box:					/* box(v) and the others: their arguments are places of memory */
+	subl	$K_BOX, %eax
+	leaq	jboxes(%rip), %rcx
+	shll	$4, %eax
+	addq	%rax, %rcx
+	movl	8(%rcx), %eax
+	cmpl	%eax, 40(%rbx)
+	jne	.Ljl_strict
+	pushq	(%rcx)
+	subq	$24, %rsp
+	movq	32(%rbx), %r14
+	xorl	%r13d, %r13d
+1:	movq	(%r14,%r13,8), %rdi
+	call	jplace
+	movq	%rax, (%rsp,%r13,8)
+	incl	%r13d
+	cmpl	40(%rbx), %r13d
+	jb	1b
+	movq	%r12, %rsi
+	JM	0x8d, 7, W
+	movq	(%rsp), %rsi
+	JM	0x8d, 6, W
+	cmpl	$2, %r13d
+	jb	2f
+	movq	8(%rsp), %rsi
+	JM	0x8d, 2, W
+	cmpl	$3, %r13d
+	jb	2f
+	movq	16(%rsp), %rsi
+	JM	0x8d, 1, W
+	EM	0x49,0x89,0xc9			/* mov r9,rcx */
+2:	addq	$24, %rsp
+	popq	%rdi
+	call	jcallq
+	jmp	.Ljl_out
+	.section .data.rel.ro,"aw"
+	.balign	8
+jboxes:	.quad	nat_box, 1, nat_boxget, 1, nat_boxset, 2, nat_boxat, 2, nat_boxput, 3, nat_boxpush, 2, nat_boxfind, 2, nat_boxor, 3
+	.text
 .Ljl_byput:					/* byte_put(b, i, x) */
 	cmpl	$3, 40(%rbx)
 	jne	.Ljl_strict
@@ -4145,11 +4203,47 @@ je1:	movq	jp(%rip), %r11			/* the byte al */
 	addl	$16, %eax
 	call	je4
 	jmp	.Ljk_yes
+.Ljk_box:					/* box//at(b, i) box//get(b) box_len(b) */
+	xorl	%ecx, %ecx
+	cmpl	$K_BOXAT, %eax
+	sete	%cl
+	incl	%ecx
+	cmpl	%ecx, 40(%rbx)
+	jne	.Ljk_no
+	cmpl	$K_BOXAT, %eax
+	jne	1f
+	movq	8(%r14), %rdi
+	call	jt
+	cmpl	$1, %eax
+	jne	.Ljk_no
+1:	movq	(%r14), %rdi
+	call	jplace
+	movq	%rax, %r13
+	cmpl	$K_BOXAT, %r12d
+	jne	2f
+	movq	8(%r14), %rdi
+	call	ji
+	EM	0x48,0x89,0xc6
+2:	movq	%r13, %rsi
+	JM	0x8d, 7, W
+	cmpl	$K_BOXGET, %r12d
+	jb	3f
+	je	4f
+	CALLS	nat_boxleni
+	jmp	.Ljk_yes
+3:	CALLS	nat_boxati
+	jmp	.Ljk_yes
+4:	CALLS	nat_boxgeti
+	jmp	.Ljk_yes
 .Ljk_byte:					/* byte_at(b, i) big_at(b, i, n) little_at(b, i, n) */
 	cmpl	$K_BYPUT, %eax
 	je	.Ljk_no
+	cmpl	$K_BOX, %eax
+	jae	.Ljk_no
 	cmpl	$0, jpure(%rip)
 	jne	jno
+	cmpl	$K_BOXAT, %eax
+	jae	.Ljk_box
 	xorl	%ecx, %ecx
 	cmpl	$K_BYAT, %eax
 	setne	%cl
@@ -10962,7 +11056,19 @@ nq_rec:						/* 48 bytes for each: its name, and the value */
 	testl	%eax, %eax
 	jne	nq_no
 	movq	16(%rdi), %rax
-2:	leaq	sp_bytes(%rip), %rcx		/* and Bytes, what they have */
+2:	leaq	sp_box(%rip), %rcx		/* a box is only the same as itself */
+	cmpq	%rcx, %rax
+	jne	23f
+	cmpq	%rcx, 16(%rsi)
+	jne	nq_no
+	movq	24(%rdi), %rax
+	cmpq	%rax, 24(%rsi)
+	jne	nq_no
+	movl	$1, %eax
+	ret
+23:	cmpq	%rcx, 16(%rsi)
+	je	nq_no
+	leaq	sp_bytes(%rip), %rcx		/* and Bytes, what they have */
 	cmpq	%rcx, 16(%rsi)
 	jne	22f
 	cmpq	%rcx, %rax
@@ -11896,6 +12002,7 @@ jn_push: .string "E319: `push` takes L as argument 1, and here it gets %s"
 
 /* l = list_set(l, i, v): rdi the variable, rsi rdx values that are not it. A list that only this variable has gets it where it is; one that others have
  * is copied the first time, numbers of one kind as numbers together, anything else as a PKV. What is wrong is as list_set says it */
+	.globl	nat_listput, nat_unpack, nat_len
 	.type	nat_listput, @function
 nat_listput:
 	cmpl	$1, (%rsi)

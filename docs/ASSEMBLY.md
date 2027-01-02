@@ -70,6 +70,7 @@ Before a step that needs them: #1201, #1149, #1202, #1203, #585.
 | `src/host/x86_64/guide.S` | 201 | processor | Lyn | #1208 | The cards of `lyn guide`. Text. It moves once the binary can carry a command without files |
 | `src/host/x86_64/qa.S` | 2420 | system | Lyn | #1208 | `lyn qa`, a test runner like the other commands of `tools/cmd` |
 | `src/host/x86_64/native.S` | 409 | system | Lyn | #1208 | Choosing the command from the arguments, and a few built-ins |
+| `src/host/x86_64/box.S` | 425 | processor | part | #1208 | `Box`. Stays: the value is a cell of the collector, and compiled code calls these for each change, on the same memory that a variable has (`jit.S`, `words.S`) |
 | `src/host/x86_64/bytes.S` | 973 | processor | part | #1208 | `Bytes`. To Lyn: `text_of`, and reading and writing files. Stays: the value, and what reads and changes one byte, that compiled code calls each time |
 | `src/host/x86_64/agent.S` | 1400 | processor | Lyn | #1208 | Handshake and provenance: records and text |
 | `src/host/x86_64/tui.S` | 418 | system | Lyn | #1208 | The old `tui_*` built-ins that write text |

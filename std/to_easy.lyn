@@ -347,8 +347,8 @@ f/type(p:P)>S/io,ffi{
 }
 f/long(s:S)>S{
   i:=0
-  comp:=["I","F","S","B","U","L","M","Fn","Json","Ten","Bytes","V","Inf","Tn"]
-  easy:=["int","float","string","bool","void","list","map","func","json","tensor","bytes","Verified","Inferred","Tainted"]
+  comp:=["I","F","S","B","U","L","M","Fn","Json","Ten","Bytes","Box","V","Inf","Tn"]
+  easy:=["int","float","string","bool","void","list","map","func","json","tensor","bytes","box","Verified","Inferred","Tainted"]
   @i<len(comp){
     ?get(comp,i)==s{^get(easy,i)}
     i=i+1
@@ -571,6 +571,14 @@ f/ex(p:P,n0:N)>S/io,ffi{
     a:=args_of(p,n.a,1)
     ?s=="bytes_cut" and len(n.a)==4 and map_or(p.mine,s,0)==0{^str_join([side(p,get(n.a,1),90),"[",ex(p,get(n.a,2)),"..",ex(p,get(n.a,3)),"]"],"")}
     ?(s=="get" or s=="map_at" or s=="byte_at") and len(n.a)==3 and map_or(p.mine,s,0)==0{^str_join([side(p,get(n.a,1),90),"[",ex(p,get(n.a,2)),"]"],"")}
+    ?str_find(s,"box_")==0 and len(n.a)>1 and map_or(p.mine,s,0)==0{
+      b:=str_concat(side(p,get(n.a,1),90),".value")
+      ?s=="box_get"{^b}
+      ?s=="box_len"{^str_join(["len(",b,")"],"")}
+      ?s=="box_at"{^str_join([b,"[",ex(p,get(n.a,2)),"]"],"")}
+      ?s=="box_find"{^str_join(["map_get(",b,", ",args_of(p,n.a,2),")"],"")}
+      ?s=="box_or"{^str_join(["map_or(",b,", ",args_of(p,n.a,2),")"],"")}
+    }
     ?s=="range"{^str_join(["range(",a,")"],"")}
     %x~["upper","lower","split","trim","join","replace","contains"]{
       ?s==str_concat("str_",x) and map_or(p.mine,x,0)==0{s=x}
@@ -612,7 +620,19 @@ f/gives(n:N)>N{
 /// a statement: lines of [line of the file, text]
 f/stat_of(p:P,n:N)>L[L[S]]/io,ffi{
   l:=str_int(n.l)
-  ?n.k=="expr"{^[[l,ex(p,get(n.a,0))]]}
+  ?n.k=="expr"{
+    x:=get(n.a,0)
+    ?x.k=="call"{
+      s:=callee(x)
+      ?(s=="box_set" or s=="box_put" or s=="box_push") and len(x.a)>2 and map_or(p.mine,s,0)==0{
+        b:=str_concat(side(p,get(x.a,1),90),".value")
+        ?s=="box_put"{^[[l,str_join([b,"[",ex(p,get(x.a,2)),"] = ",ex(p,get(x.a,3))],"")]]}
+        ?s=="box_push"{^[[l,str_join([b," += [",ex(p,get(x.a,2)),"]"],"")]]}
+        ^[[l,str_join([b," = ",ex(p,get(x.a,2))],"")]]
+      }
+    }
+    ^[[l,ex(p,x)]]
+  }
   ?n.k=="break" or n.k=="continue"{^[[l,n.k]]}
   ?n.k=="defer"{
     x:=get(n.a,0)

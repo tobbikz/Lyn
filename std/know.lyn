@@ -86,6 +86,8 @@ m/know
   ["read_file(path:S)>S/fs","read file load open input","all of a file. A missing one ends the program. The text is Tn","","?"],
   ["read_file_soft(path:S)>S/fs","read file missing optional","all of a file, \"\" when it cannot","str_len(read_file_soft(\"/no/such/file\"))","0"],
   ["write_file(path:S,s:S)>S/fs","write file save create output","the whole file","","?"],
+  ["box(x:T)>Box[T]","box pointer reference shared mutable ref cell pass by reference in place address","one value that all who have the box see. b.value reads it, box_set(b,x) changes it","b:=box(1)\nc:=b\nbox_set(c,5)\nprint(b.value)","5"],
+  ["box_put(b:Box,i,x)","box list map set element in place without copy pointer","changes one thing of its list, its map or its Bytes where it is. box_push(b,x): one more. box_at(b,i) reads one, box_len(b) says how many","b:=box([1,2])\nbox_put(b,0,9)\nbox_push(b,3)\nprint(b.value)","[9, 2, 3]"],
   ["bytes(x)>Bytes","bytes byte binary buffer bytearray blob new zero","x bytes that are 0, or those of a text, or of a list of numbers","bytes([1,0,255])","Bytes[1, 0, 255]"],
   ["byte_at(b:Bytes,i:I)>I","bytes byte index get at","the byte at i, from 0 to 255. E515 when there is none. len(b) is how many","byte_at(bytes(\"A\"),0)","65"],
   ["byte_put(b:Bytes,i:I,x:I)>Bytes","bytes byte set change put","the same with x at i: b=byte_put(b,i,x)","byte_put(bytes(3),1,7)","Bytes[0, 7, 0]"],

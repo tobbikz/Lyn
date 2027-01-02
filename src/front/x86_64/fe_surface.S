@@ -1282,7 +1282,32 @@ surf_out:
 	jmp	.Lpr_text
 4:	testq	%rdi, %rdi			/* what it is */
 	je	5f
-	leaq	sp_bytes(%rip), %rcx
+	leaq	sp_box(%rip), %rcx
+	cmpq	%rcx, %rdi
+	jne	46f
+	leaq	.Lsurf_box(%rip), %rdi
+	call	surf_puts
+	movq	24(%rbx), %rbx
+	cmpl	$0, 40(%rbx)			/* it has itself */
+	leaq	.Lsurf_dots(%rip), %rdi
+	jne	47f
+	movl	$1, 40(%rbx)
+	pushq	%rbx
+	pushq	%rbx
+	subq	$48, %rsp
+	movq	%rsp, %rdi
+	movq	%rbx, %rsi
+	call	nat_cellval
+	movq	%rsp, %rdi
+	call	surf_out
+	addq	$48, %rsp
+	popq	%rbx
+	popq	%rbx
+	movl	$0, 40(%rbx)
+	leaq	.Lsurf_close(%rip), %rdi
+47:	call	surf_puts
+	jmp	.Lpr_out
+46:	leaq	sp_bytes(%rip), %rcx
 	cmpq	%rcx, %rdi
 	jne	42f
 	call	surf_puts
@@ -1376,6 +1401,9 @@ surf_out:
 .Lsurf_false: .string "false"
 .Lsurf_fnv: .string "<function>"
 .Lsurf_comma: .string ", "
+.Lsurf_box: .string "box("
+.Lsurf_dots: .string "..)"
+.Lsurf_close: .string ")"
 	.text
 	.size	surf_print, .-surf_print
 
@@ -3778,7 +3806,7 @@ rev_tape_n:
  * A kind: 0 no value seen yet   1 nobody knows   2 I  3 S  4 B  5 F  6 I and F, only for what is in a list like [1,x]   the others are places of rk_kinds, 16 bytes each, and equal ones are
  * the same place: what it is (1 one of those, 2 list, 3 map, 4 record, 5 enum, 6 a function, 7 Option, 8 Result), of what (the kind of what it has, or its number), the
  * same for the values of a map and for the Err of a Result, and how deep it is. 10 is a function whose types are known (#1253): a kind of 9 with what it gives and then
- * what it takes, and how many it takes; -1 is Fn alone, of nobody knows what. 11 is what a function that says >U gives, 12 is Bytes
+ * what it takes, and how many it takes; -1 is Fn alone, of nobody knows what. 11 is what a function that says >U gives, 12 is Bytes, 13 a box: 4 what is in it
  * What the program declares is kept while it is read, beside recs and fns, that others know by their size:
  *	rk_d	each parameter of a function and each field of a record: its type
  *	rk_fn	each function: where its parameters start in rk_d; the type of what it gives
@@ -3798,7 +3826,7 @@ rev_tape_n:
 	.set	RKH, 1024
 	.set	RKK, 1024
 	.set	RKS, 1024
-	.set	NESTED, 1<<2|1<<3|1<<7|1<<8|1<<9	/* the kinds that say of what they are */
+	.set	NESTED, 1<<2|1<<3|1<<7|1<<8|1<<9|1<<13	/* the kinds that say of what they are */
 	.set	OPENED, 1<<5|1<<7|1<<8		/* and those that a match opens */
 	.pushsection .bss.zz,"aw",@nobits
 	.balign	8
@@ -6939,6 +6967,36 @@ rk_kind:
 	movl	%r13d, %edx
 	call	rk_fnk
 	jmp	8b
+/* what is in the box of the kind edi > eax */
+rk_inbox:
+	call	rk_at_kind
+	cmpl	$13, (%rax)
+	movl	4(%rax), %eax
+	je	1f
+	movl	$1, %eax
+1:	ret
+/* and one thing of what has the kind edi: of a list, of a map, of Bytes > eax, -1 it has none */
+rk_ofwhat:
+	call	rk_at_kind
+	movl	(%rax), %ecx
+	cmpl	$2, %ecx
+	jne	1f
+	movl	4(%rax), %eax
+	ret
+1:	cmpl	$3, %ecx
+	jne	2f
+	movl	8(%rax), %eax
+	ret
+2:	movl	$2, %eax
+	cmpl	$12, %ecx
+	je	3f
+	movl	$-1, %eax
+	cmpl	$1, %ecx
+	jne	3f
+	cmpl	$1, %edi			/* nobody knows it */
+	ja	3f
+	movl	$1, %eax
+3:	ret
 /* Bytes > eax its kind */
 rk_bytes:
 	movl	$12, %edi
@@ -7533,7 +7591,11 @@ rk_kind_or:
 	jne	rk_mk
 	xorl	%edx, %edx
 	jmp	rk_mk
-9:	cmpw	$'F'|'n'<<8, (%rcx)
+9:	cmpl	$'B'|'o'<<8|'x'<<16, (%rcx)
+	jne	92f
+	pushq	$13
+	jmp	2b
+92:	cmpw	$'F'|'n'<<8, (%rcx)
 	jne	91f
 	cmpb	$0, 2(%rcx)
 	je	rk_fnany
@@ -8020,7 +8082,13 @@ rk_builtin:
 	cmpl	$10, %ecx
 	jne	31f
 	movl	$6, %ecx
-31:	cmpl	$12, %ecx			/* Bytes: in the place of 9, that no value is */
+31:	cmpl	$8, %ecx			/* a Result is as an enum: no function asks for one, and a box has its place */
+	jne	311f
+	movl	$5, %ecx
+311:	cmpl	$13, %ecx
+	jne	312f
+	movl	$8, %ecx
+312:	cmpl	$12, %ecx			/* Bytes: in the place of 9, that no value is */
 	jne	36f
 	movl	$9, %ecx
 36:	addl	$4, %ecx			/* 6 a list  7 a map  8 a record  9 an enum */
@@ -9037,7 +9105,9 @@ rk_word1:					/* no name starts after rdx */
 11:	movb	%al, (%r12)
 	incq	%r12
 	jmp	9f
-2:	cmpl	$9, %ecx
+2:	cmpl	$13, %ecx
+	je	4f
+	cmpl	$9, %ecx
 	ja	20f
 	cmpl	$3, %ecx
 	ja	4f
@@ -9075,6 +9145,9 @@ rk_word1:					/* no name starts after rdx */
 4:	cmpl	$7, %ecx
 	jb	46f
 	leaq	rk_nopt(%rip), %rsi
+	je	45f
+	leaq	sp_box(%rip), %rsi
+	cmpl	$13, %ecx
 	je	45f
 	leaq	rk_nres(%rip), %rsi
 45:	lodsb
@@ -10810,6 +10883,26 @@ rk_e:
 	call	rk_e
 	movl	%eax, %r12d
 	movl	%eax, %edi
+	call	rk_at_kind			/* b.value of a box is box_get(b) from here on: what it gives may be another thing each time */
+	cmpl	$13, (%rax)
+	jne	4f
+	movq	16(%rbx), %rcx
+	cmpl	$'v'|'a'<<8|'l'<<16|'u'<<24, (%rcx)
+	jne	4f
+	cmpw	$'e', 4(%rcx)
+	jne	4f
+	movl	4(%rax), %ebp
+	movl	$8, %edi
+	call	al_aalloc
+	movq	48(%rbx), %rcx
+	movq	%rcx, (%rax)
+	movq	%rax, 32(%rbx)
+	movl	$1, 40(%rbx)
+	leaq	n_by_box_get(%rip), %rax
+	movq	%rax, 24(%rbx)
+	movl	$3, (%rbx)
+	jmp	.Lrk_out
+4:	movl	%r12d, %edi
 	call	rk_isrec
 	je	3f
 	movl	%r12d, %edi
@@ -11159,6 +11252,20 @@ rk_e:
 	je	481f
 	cmpl	$'T', %r13d
 	je	482f
+	cmpl	$'B', %r13d
+	je	60f
+	cmpl	$'G', %r13d
+	je	601f
+	cmpl	$'E', %r13d
+	je	602f
+	cmpl	$'F', %r13d
+	je	603f
+	cmpl	$'W', %r13d
+	je	605f
+	cmpl	$'P', %r13d
+	je	606f
+	cmpl	$'H', %r13d
+	je	607f
 	cmpl	$'q', %r13d
 	je	46f
 	cmpl	$'o', %r13d
@@ -11226,6 +11333,119 @@ rk_e:
 	call	al_die
 	jmp	.Lrk_out
 40:	movl	4(%rsp), %ebp			/* v//get(n,first): what first is (values.S) */
+	jmp	.Lrk_out
+60:	movl	%ebp, %esi			/* box(v) */
+	xorl	%edx, %edx
+	movl	$13, %edi
+	call	rk_mk
+	movl	%eax, %ebp
+	jmp	.Lrk_out
+601:	movl	%ebp, %edi			/* box_get(b): what is in it */
+	call	rk_inbox
+	movl	%eax, %ebp
+	leaq	n_by_box_geti(%rip), %rcx
+	leaq	n_by_box_get(%rip), %rdx
+604:	cmpl	$2, %ebp			/* an I: the one that gives a number (box.S). Each time that it is looked at, as the last time all kinds are known */
+	cmovne	%rdx, %rcx
+	movl	rk_trying(%rip), %eax
+	orl	rk_in_clos(%rip), %eax
+	cmovne	%rdx, %rcx
+	movq	%rcx, 24(%rbx)
+	jmp	.Lrk_out
+602:	movl	%ebp, %edi			/* box_at(b,i): one thing of that */
+	call	rk_inbox
+	movl	%eax, %r12d
+	movl	%eax, %edi
+	call	rk_ofwhat
+	testl	%eax, %eax
+	js	609f
+	movl	%eax, %ebp
+	movl	%r12d, %edi
+	call	rk_at_kind
+	cmpl	$3, (%rax)			/* the place of a map is a name */
+	leaq	n_by_box_at(%rip), %rcx
+	movq	%rcx, %rdx
+	je	604b
+	cmpl	$2, 4(%rsp)
+	jne	604b
+	leaq	n_by_box_ati(%rip), %rcx
+	jmp	604b
+603:	movl	%ebp, %edi			/* box_find(b,k): Some of one thing of its map */
+	call	rk_inbox
+	movl	%eax, %ebp
+	jmp	45f
+605:	movl	%ebp, %edi			/* box_set(b,v): v is of the type that the box has */
+	call	rk_inbox
+	movl	%eax, %edi
+	movl	4(%rsp), %esi
+	movl	$2, %ecx
+	jmp	608f
+607:	movl	%ebp, %edi			/* box_push(b,v) */
+	call	rk_inbox
+	movl	%eax, %edi
+	call	rk_at_kind
+	movl	$1, %edi
+	cmpl	$1, (%rax)
+	jne	6071f
+	movl	4(%rax), %eax
+	jmp	6072f
+6071:	cmpl	$2, (%rax)
+	jne	609f
+	movl	4(%rax), %edi
+6072:	movl	4(%rsp), %esi
+	movl	$2, %ecx
+	jmp	608f
+606:	movl	%ebp, %edi			/* box_put(b,i,v) */
+	call	rk_inbox
+	movl	%eax, %r12d
+	movl	%eax, %edi
+	call	rk_ofwhat
+	testl	%eax, %eax
+	js	609f
+	movl	%eax, %edi
+	movl	8(%rsp), %esi
+	movl	$3, %ecx
+608:	movl	$1, %ebp			/* does esi go where edi is? It is the argument ecx */
+	pushq	%rdi
+	pushq	%rsi
+	pushq	%rcx
+	subq	$8, %rsp
+	call	rk_fits
+	addq	$8, %rsp
+	popq	%rcx
+	popq	%rsi
+	popq	%rdi
+	testl	%eax, %eax
+	jne	.Lrk_out
+	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	.Lrk_out
+	pushq	%rcx
+	pushq	%rcx
+	call	rk_words
+	popq	%rcx
+	popq	%rcx
+	movq	%rdx, %r8
+	movq	%rax, %rdx
+	movq	24(%rbx), %rsi
+	leaq	rk_takes_no(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
+	jmp	.Lrk_out
+609:	movl	%ebp, %edi			/* the box has nothing with places */
+	movl	$1, %ebp
+	movl	$1, rk_seen(%rip)
+	cmpl	$0, rk_say(%rip)
+	je	.Lrk_out
+	leaq	rk_txt(%rip), %rsi
+	call	rk_word
+	leaq	rk_txt(%rip), %r8
+	movl	$1, %ecx
+	leaq	rk_places(%rip), %rdx
+	movq	24(%rbx), %rsi
+	leaq	rk_takes_no(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_die
 	jmp	.Lrk_out
 481:	call	rk_bytes
 	movl	%eax, %ebp
@@ -13493,11 +13713,12 @@ rk_how:	.string	": an I is not an F, only a number that is written there is: 1.0
 rk_takes_no: .string "E319: `%s` takes %s as argument %d, and here it gets %s"
 gor_nm:	.string	"get_or"
 rk_lets:	.byte	'i', 1<<2, 'j', 1<<2|1<<4, 'n', 1<<2|1<<5, 's', 1<<3, 'f', 1<<5, 'v', 1<<3, 'l', 0, 'm', 0, 'd', 0, 'r', 0, 'c', 1<<3, 'x', 0, 'y', 1<<2|1<<3, 0
-rk_letc:	.byte	'l', 1<<0, 'm', 1<<1|1<<2, 'd', 1<<1, 'r', 1<<2, 'v', 1<<0|1<<1|1<<7, 'c', 1<<4, 'x', 1<<7, 'y', 1<<0|1<<7, 0	/* a list, a map, a record, a closure of one value, Bytes */
-rk_letn: .string "iI", "jI or B", "nI or F", "sS", "fF", "lL", "mM or a record", "dM", "ra record", "vS, L, M or Bytes", "cFn", "xBytes", "yI, S, L or Bytes"
+rk_letc:	.byte	'l', 1<<0, 'm', 1<<1|1<<2, 'd', 1<<1, 'r', 1<<2, 'v', 1<<0|1<<1|1<<7, 'c', 1<<4, 'x', 1<<7, 'y', 1<<0|1<<7, 'k', 1<<6, 0	/* a list, a map, a record, a closure of one value, Bytes, a box */
+rk_places: .string "the box of a list, a map or Bytes"
+rk_letn: .string "iI", "jI or B", "nI or F", "sS", "fF", "lL", "mM or a record", "dM", "ra record", "vS, L, M or Bytes", "cFn", "xBytes", "yI, S, L or Bytes", "kBox"
 	.byte	0
 rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F  s S  f F  l a list  m a map or a record
-						 * r a record  v S, L, M or Bytes  x Bytes  y what bytes() takes  c a function of one value, or its name in a text  . anything; then who takes that. One that is not here takes what its own code says */
+						 * r a record  v S, L, M or Bytes  x Bytes  y what bytes() takes  k a box  c a function of one value, or its name in a text  . anything; then who takes that. One that is not here takes what its own code says */
 	.string	".i"
 	.irp	n, boundary_admit, prune_put
 	.string	"\n"
@@ -13658,6 +13879,26 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.byte	0
 	.string	"x"
 	.irp	n, text_of, bytes_mem
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"k"
+	.irp	n, box_get, box//get, box_len
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"k."
+	.irp	n, box_set, box_at, box//at, box_push, box_find
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"k.."
+	.irp	n, box_put, box_or
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"."
+	.irp	n, box
 	.string	"\n"
 	.endr
 	.byte	0
@@ -13982,7 +14223,7 @@ rk_all_ty: .string ": there are I, S, B, F, U, L[..], M[..], Fn, Json, and the r
 rk_empty: .byte	0
 rk_value: .string "(e:T)"
 rk_lang:					/* the types of the language: first the ones that are said when another one is like them. */
-	.irp	n, I, S, B, F, U, L, M, Bytes, Fn, Json, Q, V, Inf, Tn, Ten, Result, Option
+	.irp	n, I, S, B, F, U, L, M, Bytes, Box, Fn, Json, Q, V, Inf, Tn, Ten, Result, Option
 	.string	"\n"
 	.endr
 rk_ours:					/* what the language itself makes with a name */
@@ -14052,7 +14293,7 @@ rk_known:					/* 2 to 5 its kind, S and I a list of them, l the same list, c and
 	.irp	n, 3wire_inbox_put, 3wire_out, 3write_file, 3write_bytes, 2byte_at, 2big_at, 2little_at, 2bytes_mem
 	.string	"\n"
 	.endr
-	.irp	n, Xbytes, Xbyte_put, Xbytes_cut, Xbytes_join, Xbig_put, Xlittle_put, Xread_bytes, Xmem_bytes, Ttext_of
+	.irp	n, Xbytes, Xbyte_put, Xbytes_cut, Xbytes_join, Xbig_put, Xlittle_put, Xread_bytes, Xmem_bytes, Ttext_of, Bbox, Gbox_get, Ebox_at, Gbox//get, Ebox//at, Wbox_set, Pbox_put, Hbox_push, Fbox_find, 2box_len
 	.string	"\n"
 	.endr
 	.irp	n, 4assert, 4calcify_ready, 4canon_eq, 4checkpoint_has, 4constitution_has, 4constitution_ok, 4dedup_has, 4dict_has, 4dream_ok, 4forget_has, 4future_has, 4hallucinate_ok, 4happens_before, 4intent_ok
