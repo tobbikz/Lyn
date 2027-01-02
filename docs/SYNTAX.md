@@ -568,7 +568,7 @@ A map is read in three ways, by what is wanted when the key is not there:
 | `map_or(m,k,other)` | the value | `other` |
 | `map_get(m,k)` | `Some(value)` | `None` |
 
-`map_at` and `map_or` read JSON and records too. `map_del(m,k)` gives the map without that key, in the order the others had, and the same map when the key is not there. The map that was passed in keeps it.
+`map_at`, `map_or` and `map_get` read JSON and records too, so a field of a field is `map_at(map_at(j,"user"),"name")`. The `null` of JSON is there and is `None`: `map_get` gives `Some(None)` for it. An object of JSON does not change. `map_del(m,k)` gives the map without that key, in the order the others had, and the same map when the key is not there. The map that was passed in keeps it.
 
 ```lyn
 m/without
@@ -591,6 +591,22 @@ None
 ```
 
 `map_del` of a key that is not the last one copies the names and the values that stay, so taking many keys out of a large map one by one costs as many copies. To leave out many, build the map that stays.
+
+```lyn
+m/fields
+f/main()>U/io{
+  m:="{\"user\": {\"name\": \"Ana\", \"nick\": null}, \"tags\": [\"a\", \"b\"]}"
+  j:=json_parse(m)
+  n:=1
+  n=n+1
+  print([map_at(map_at(j,"user"),"name"),get(map_at(j,"tags"),1),n])
+  print([map_at(map_at(j,"user"),"nick")==None,map_get(j,"age")==None,map_or(j,"age",0)])
+}
+```
+```text
+[Ana, b, 2]
+[true, true, 0]
+```
 
 ## Epistemic types: `V`, `Inf` and `Tn`
 

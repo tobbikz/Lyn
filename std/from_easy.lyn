@@ -124,6 +124,24 @@ f/lex(text:S,file:S,line0:I,col0:I)>Lex/io,ffi{
           }
           ?letter(ffi_get(p+j,0,1))==true{bad(line,col,"a number ends with a digit",file)}
           toks=push(toks,[kind,cut(p,i,j),str_int(line),str_int(col)])
+          }:{?c==34 and ffi_get(p+i+1,0,1)==34 and ffi_get(p+i+2,0,1)==34{
+            /// """ a text as it is written, up to the last three of the first """ . A line break right after it is not of the text
+            j=i+3
+            ?ffi_get(p+j,0,1)==13 and ffi_get(p+j,1,1)==10{j=j+1}
+            ?ffi_get(p+j,0,1)==10{j=j+1}
+            piece:=j
+            @j<n and (ffi_get(p+j,0,1)!=34 or ffi_get(p+j,1,1)!=34 or ffi_get(p+j,2,1)!=34){j=j+1}
+            ?j>=n{bad(line,col,"this text has no \"\"\" at its end",file)}
+            @ffi_get(p+j,3,1)==34{j=j+1}
+            s:=str_replace(cut(p,piece,j),"\r\n","\n")
+            toks=push(toks,["4",str_replace(str_replace(str_replace(s,"\\","\\\\"),"\"","\\\""),"\n","\\n"),str_int(line),str_int(col)])
+            j=j+3
+            lines:=str_count(cut(p,i,j),"\n")
+            line=line+lines
+            ?lines>0{
+              from=i
+              %k~range(i,j){?ffi_get(p+k,0,1)==10{from=k+1}}
+            }
           }:{?c==34{
             /// a text. Its pieces between { } are values, and it becomes ("a" + (n) + "b")
             parts:=0
@@ -183,7 +201,7 @@ f/lex(text:S,file:S,line0:I,col0:I)>Lex/io,ffi{
               ?s=="(" or s=="[" or s=="{"{open=str_concat(s,open)}
               ?s==")" or s=="]" or s=="}"{open=str_slice(open,1,str_len(open))}
               ?s==";"{toks=push(toks,["6",";",str_int(line),str_int(col)])}:{toks=push(toks,["5",s,str_int(line),str_int(col)])}
-        }}}
+        }}}}
         i=j
     }}}
   }
@@ -661,6 +679,16 @@ f/statement(c:C)>I/io,ffi{
       _i:=ns(z,a,8,1)
       ^a
     }
+  }
+  /// ++n and --n are n++ and n--
+  ?kind(c)==5 and (sees(c,"++")==true or sees(c,"--")==true){
+    j:=step(c)
+    a:=expr(c,90)
+    k:=nd(z,a,0)
+    ?k!=4 and k!=9 and k!=10{fail(c,j,"only a name, a field or a place `xs[0]` changes")}
+    b:=node(z,1,j,0,0)
+    _i:=ns(z,b,8,1)
+    ^node(z,30,j,a,node(z,5,j,a,b))
   }
   a:=expr(c,0)
   o:=now(c)
@@ -1487,7 +1515,9 @@ f/operate(c:C,n:I,force:B)>B/io,ffi{
   kb:=tk_of(z,b)
   t:=nd(z,n,6)
   ?holds(o)==4{
-    /// a comparison: == with none too
+    /// a comparison: == with none too. The null of JSON is none as it is
+    ?(nd(z,na,0)==16 and y=="Json") or (nd(z,nb,0)==16 and x=="Json"){^true}
+    ?force==false and ((nd(z,na,0)==16 and kb==0) or (nd(z,nb,0)==16 and ka==0)){^false}
     ?ka==0 and kb==0 and force==false{^false}
     ?numbers(c,a,b)==true{^true}
     ?x=="Option" and y!="Option" and kb!=0{
@@ -1831,6 +1861,8 @@ f/does(c:C,n:I)>I/io,ffi{
   ?k==32{
     h:=none_test(c,a)
     typ(c,a)
+    /// what may be null is JSON also when it is not
+    ?h>0 and tname(c,nd(z,nd(z,a,2),6))=="Json"{h=0}
     ?h==0{flow(c,con(c,"B"),a)}
     q:=0-1
     ?h>0{
@@ -2438,6 +2470,7 @@ f/set(o:W,n:I,v:S)>S/io,ffi{
   z:=c.z
   a:=nd(z,n,2)
   ?nd(z,n,0)==10{
+    ?tname(c,nd(z,a,6))=="Json" and tname(c,nd(z,nd(z,n,3),6))=="S"{fail(c,nd(z,n,1),"an object of JSON does not change: read it as a record with json_read, or make a map")}
     f:="list_set"
     ?tname(c,nd(z,a,6))=="M"{f="map_set"}
     ^set(o,a,str_join([ours(c,nd(z,n,1),f),"(",ex(o,a),",",ex(o,nd(z,n,3)),",",v,")"],""))

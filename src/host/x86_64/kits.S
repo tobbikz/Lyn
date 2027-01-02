@@ -811,7 +811,7 @@ kg_nofn: .string "E300: there is no function `%s`"
 kg_ad:	.string	"grad", "gn", "grad_rev", "gn", "jvp", "gnn", "vjp", "gnn"
 	.byte	0
 kg_tab:						/* i I  s S  l L  m M  f F  g a function, or its name  n I or F  S as s, and nobody else knows what to do with a bad one  u S or I  w an Intent  . anything */
-	.string	"range", "ii", "str_format", "su", "map_get", "ms", "map_set", "ms.", "list_map", "lg", "list_filter", "lg", "json_parse", "s", "intent_parse", "S", "str_float", "f"
+	.string	"range", "ii", "str_format", "su", "map_set", "ms.", "list_map", "lg", "list_filter", "lg", "json_parse", "s", "intent_parse", "S", "str_float", "f"
 	.string	"env_get", "s", "intent_k", "s", "read_file", "s", "read_file_soft", "s", "write_file", "ss"
 	.string	"abs", "i", "clamp", "iii", "list_sum", "l", "list_rev", "l", "list_pop", "l", "list_set", "li.", "list_slice", "lii"
 	.string	"str_len", "s", "str_concat", "ss", "join3", "sss", "str_slice", "sii", "str_contains", "ss"

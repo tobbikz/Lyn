@@ -364,6 +364,15 @@ f/name(s:S)>S{
   ^s
 }
 f/easy_text(s:S)>S{^str_replace(s,"{","\\{")}
+/// a text, with its "". One with { and " in it, as JSON has, and with nothing else to escape, is between """ and """ as it is
+f/whole_text(s:S)>S{
+  in:=str_slice(s,1,str_len(s)-1)
+  plain:=str_replace(in,"\\\"","\"")
+  ?str_contains(in,"{") and plain!=in and str_contains(plain,"\\")==false and str_contains(plain,"\"\"\"")==false and str_slice(plain,0,1)!="\n"{
+    ^str_join(["\"\"\"",plain,"\"\"\""],"")
+  }
+  ^easy_text(s)
+}
 /// the sign of a function of bits, "" it has none
 f/sign(s:S)>S{
   i:=0
@@ -494,7 +503,7 @@ f/args_of(p:P,xs:L[N],from:I)>S/io,ffi{
 f/ex(p:P,n0:N)>S/io,ffi{
   n:=signed(p,n0)
   ?n.k=="num" or n.k=="type"{^n.s}
-  ?n.k=="text"{^easy_text(n.s)}
+  ?n.k=="text"{^whole_text(n.s)}
   ?n.k=="name"{
     ?n.s=="None"{^"none"}
     ?n.s=="true" or n.s=="false"{^n.s}

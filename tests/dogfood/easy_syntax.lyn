@@ -1,5 +1,5 @@
-// expect: docs/EASY.md: 5 programs, 0 wrong
-// expect: docs/SYNTAX.md in the easy form: 32 programs, 0 wrong
+// expect: docs/EASY.md: 6 programs, 0 wrong
+// expect: docs/SYNTAX.md in the easy form: 33 programs, 0 wrong
 // limit: 60
 // #1140: a person had only the compact form to read and to write. Each program of docs/EASY.md prints what the page says in both forms, and after lyn compact and
 // lyn easy; and each program of docs/SYNTAX.md prints the same once lyn easy wrote it.

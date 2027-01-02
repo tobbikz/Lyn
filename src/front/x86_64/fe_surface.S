@@ -2852,22 +2852,11 @@ surf_std_call:
 .Lst_mg:
 	cmpl	$2, %r12d
 	jne	.Lst0
-	subq	$104, %rsp
-	xorl	%edi, %edi
-	leaq	(%rsp), %rdx
-	call	surf_arg
-	movl	$1, %edi
-	leaq	48(%rsp), %rdx
-	call	surf_arg
-	cmpl	$12, (%rsp)
-	jne	.Lst_badg
-	cmpl	$2, 48(%rsp)
-	jne	.Lst_badg
-	movq	%r15, %rdi
-	movq	%rsp, %rsi
-	leaq	48(%rsp), %rdx
-	call	nat_mapget
-	addq	$104, %rsp
+	pushq	%r14
+	pushq	%r14
+	call	h_map_get			/* json.S: of a map, a record and JSON */
+	popq	%r14
+	popq	%r14
 	movl	$1, %eax
 	popq	%rbx
 	ret
@@ -13628,12 +13617,12 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"ms"
-	.irp	n, map_at
+	.irp	n, map_at, map_get
 	.string	"\n"
 	.endr
 	.byte	0
 	.string	"ds"
-	.irp	n, map_get, map_del
+	.irp	n, map_del
 	.string	"\n"
 	.endr
 	.byte	0
