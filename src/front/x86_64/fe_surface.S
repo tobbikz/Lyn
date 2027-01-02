@@ -8710,7 +8710,23 @@ rk_ops:
 	movl	%r12d, %edi
 	movl	%r13d, %esi
 	call	rk_words
-	movq	%rdx, %rcx
+	cmpb	$0, 65(%rbx)			/* `not` of something that is no B: nobody wrote a == */
+	je	70f
+	movq	%rax, %rsi
+	movl	%r12d, %edi
+	movl	$1, %eax
+	call	rk_hint
+	call	rk_at_kind
+	leaq	rk_nonot(%rip), %rdi
+	cmpl	$9, (%rax)
+	jae	701f
+	cmpl	$7, (%rax)
+	leaq	rk_nocond2(%rip), %rax
+	cmovae	%rax, %rdi
+701:
+	xorl	%eax, %eax
+	call	al_die
+70:	movq	%rdx, %rcx
 	movq	%rax, %rdx
 	movzbl	64(%rbx), %eax
 	leaq	rk_signs(%rip), %rsi		/* the sign as it is written */
@@ -8820,6 +8836,8 @@ rk_cond:
 	popq	%rdi
 	popq	%rdi
 	movq	%rax, %rsi
+	xorl	%eax, %eax
+	call	rk_hint
 	call	rk_at_kind
 	leaq	rk_nocond(%rip), %rdi
 	cmpl	$9, (%rax)
@@ -8830,6 +8848,32 @@ rk_cond:
 101:
 	xorl	%eax, %eax
 	call	al_die
+9:	ret
+
+/* what is asked of a value of the kind edi, that is no B; eax 1 when it is the other way round > rdx. Only rax, rcx and rdx are lost */
+rk_hint:	movl	%eax, %ecx
+	leaq	rk_hints(%rip), %rdx
+	cmpl	$6, %edi
+	ja	1f
+	cmpl	$3, %edi
+	je	3f
+	cmpl	$5, %edi
+	je	4f
+	jmp	2f
+1:	call	rk_at_kind
+	movl	(%rax), %eax
+	cmpl	$2, %eax
+	je	5f
+	cmpl	$3, %eax
+	je	6f
+	jmp	2f
+6:	addq	$16, %rdx
+5:	addq	$16, %rdx
+4:	addq	$16, %rdx
+3:	addq	$16, %rdx
+2:	testl	%ecx, %ecx
+	je	9f
+	addq	$5*16, %rdx
 9:	ret
 
 /* may there be an I in a value of the kind edi, that nobody could see, where the kind esi has an F: in it, or in what its lists have? > eax. As
@@ -13759,7 +13803,29 @@ rk_ffis: .string "ffi_call", "ffi_callf", "ffi_int", ""
 rk_effs: .string "io", "fs", "net", "ffi", "xc", "tui", "bio", "medic", "climate", "robotics", "finance", "law", ""
 rk_nonum: .string "E320: `%c` is for numbers, and here it gets %s%s"
 rk_join: .string ": two texts are joined with str_concat"
-rk_nocond: .string "E321: a condition is a B, and here it is %s: say what is asked, as in n!=0"
+rk_nocond: .string "E321: a condition is a B, and here it is %s: say what is asked, as in %s"
+rk_nonot: .string "E321: `not` is for a B, and here it is %s: say what is asked, as in %s"
+rk_hints:					/* 16 bytes each: of an I, an S, an F, a list, a map; and then of when there is nothing */
+	.ascii	"n!=0"
+	.skip	12, 0
+	.ascii	"s!=\"\""
+	.skip	11, 0
+	.ascii	"x!=0.0"
+	.skip	10, 0
+	.ascii	"len(xs)>0"
+	.skip	7, 0
+	.ascii	"len(m)>0"
+	.skip	8, 0
+	.ascii	"n==0"
+	.skip	12, 0
+	.ascii	"s==\"\""
+	.skip	11, 0
+	.ascii	"x==0.0"
+	.skip	10, 0
+	.ascii	"len(xs)==0"
+	.skip	6, 0
+	.ascii	"len(m)==0"
+	.skip	7, 0
 rk_nocond2: .string "E321: a condition is a B, and here it is %s: open it first, with a match, `?` or or_else"
 rk_openit: .string ": open it first, with a match, `?` or or_else"
 rk_nocmp: .string "E321: `%s` compares two numbers or two texts, and here it gets %s and %s"

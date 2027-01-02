@@ -28,7 +28,7 @@ f/rows()>L[L[S]]{
     ["c","n:=2 print(n*1.5)"],["c","print(1/2*1.5)"],
     ["c","print(str_len(5))"],["c","h:=|x|x+1 print(h(\"a\"))"],["r","print(str_len(json_parse(\"5\")))"],
     ["c","print(\"a\"*2)"],["r","print(json_parse(\"[]\")*2)"],
-    ["c","?1{print(1)}"],["r","?json_parse(\"null\"){print(1)}"],["c","print(1<\"a\")"],["c","print([1]==1)"],["c","h:=|x|x print(h==h)"],["r","print(js([two])==js([two]))"],["r","a:=[] b:=[] %k~range(0,21000){a=[a] b=[b]} print(js(a)==js(b))"],["r","print(json_parse(\"[]\")<2)"],["r","%x~json_parse(\"5\"){print(x)}"],["r","h:=json_parse(\"5\") print(h(1))"],["r","x:=json_parse(\"5\") x=push(x,1) print(x)"],
+    ["c","?1{print(1)}"],["c","?not 0{print(1)}"],["r","?json_parse(\"null\"){print(1)}"],["c","print(1<\"a\")"],["c","print([1]==1)"],["c","h:=|x|x print(h==h)"],["r","print(js([two])==js([two]))"],["r","a:=[] b:=[] %k~range(0,21000){a=[a] b=[b]} print(js(a)==js(b))"],["r","print(json_parse(\"[]\")<2)"],["r","%x~json_parse(\"5\"){print(x)}"],["r","h:=json_parse(\"5\") print(h(1))"],["r","x:=json_parse(\"5\") x=push(x,1) print(x)"],
     ["r","a:=[] %k~range(0,21000){a=[a]} print(canon_eq(js(a),js(a)))"],
     ["t","f/g()>I/zapato{^1}"],["t","f/g()>I/fz{^1}"],
     ["m",opt("","#op(1){Some>{} _>{}}")],

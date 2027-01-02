@@ -489,7 +489,7 @@ zero
 ## What stays as in Lyn
 
 - `7 / 2` is `3`, and `-7 % 2` is `-1`, as in C++.
-- A condition is `true` or `false`.
+- A condition is `true` or `false`. 0, `""` and an empty list are not false, so that a mistake is not read as a question: write `n == 0`, `s != ""` or `len(xs) == 0`, as `--check` says.
 - Changing a list or a map gives that variable a new value. Other variables keep the old one. A function inside another cannot change the variables outside it.
 - There are no classes, inheritance, exceptions or pointers.
 
