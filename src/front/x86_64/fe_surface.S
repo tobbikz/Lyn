@@ -11097,6 +11097,10 @@ rk_e:
 	je	47f
 	cmpl	$'O', %r13d
 	je	451f
+	cmpl	$'A', %r13d
+	je	48f
+	cmpl	$'D', %r13d
+	je	49f
 	cmpl	$'q', %r13d
 	je	46f
 	cmpl	$'o', %r13d
@@ -11162,6 +11166,19 @@ rk_e:
 	je	.Lrk_out
 	xorl	%eax, %eax
 	call	al_die
+	jmp	.Lrk_out
+48:	movl	%ebp, %edi			/* map_at(m,k): what the map has */
+	call	rk_at_kind
+	movl	$1, %ebp
+	cmpl	$3, (%rax)
+	jne	.Lrk_out
+	movl	8(%rax), %ebp
+	jmp	.Lrk_out
+49:	movl	%ebp, %edi			/* map_del(m,k): the same map */
+	call	rk_at_kind
+	cmpl	$3, (%rax)
+	je	.Lrk_out
+	movl	$1, %ebp
 	jmp	.Lrk_out
 45:	movl	%ebp, %edi			/* map_get(m,k): Some of what the map has */
 	call	rk_at_kind
@@ -13404,9 +13421,9 @@ rk_how:	.string	": an I is not an F, only a number that is written there is: 1.0
 	.globl	rk_apart
 rk_takes_no: .string "E319: `%s` takes %s as argument %d, and here it gets %s"
 gor_nm:	.string	"get_or"
-rk_lets:	.byte	'i', 1<<2, 'j', 1<<2|1<<4, 'n', 1<<2|1<<5, 's', 1<<3, 'f', 1<<5, 'v', 1<<3, 'l', 0, 'm', 0, 'r', 0, 'c', 1<<3, 0
-rk_letc:	.byte	'l', 1<<0, 'm', 1<<1|1<<2, 'r', 1<<2, 'v', 1<<0|1<<1, 'c', 1<<4, 0	/* a list, a map, a record, a closure of one value */
-rk_letn: .string "iI", "jI or B", "nI or F", "sS", "fF", "lL", "mM or a record", "ra record", "vS, L or M", "cFn"
+rk_lets:	.byte	'i', 1<<2, 'j', 1<<2|1<<4, 'n', 1<<2|1<<5, 's', 1<<3, 'f', 1<<5, 'v', 1<<3, 'l', 0, 'm', 0, 'd', 0, 'r', 0, 'c', 1<<3, 0
+rk_letc:	.byte	'l', 1<<0, 'm', 1<<1|1<<2, 'd', 1<<1, 'r', 1<<2, 'v', 1<<0|1<<1, 'c', 1<<4, 0	/* a list, a map, a record, a closure of one value */
+rk_letn: .string "iI", "jI or B", "nI or F", "sS", "fF", "lL", "mM or a record", "dM", "ra record", "vS, L or M", "cFn"
 	.byte	0
 rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F  s S  f F  l a list  m a map or a record
 						 * r a record  v S, L or M  c a function of one value, or its name in a text  . anything; then who takes that. One that is not here takes what its own code says */
@@ -13604,11 +13621,16 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.endr
 	.byte	0
 	.string	"ms"
-	.irp	n, map_get
+	.irp	n, map_at
 	.string	"\n"
 	.endr
 	.byte	0
-	.string	"ms."
+	.string	"ds"
+	.irp	n, map_get, map_del
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"ds."
 	.irp	n, map_set
 	.string	"\n"
 	.endr
@@ -13876,7 +13898,7 @@ rk_known:					/* 2 to 5 its kind, S and I a list of them, l the same list, c and
 	.irp	n, Odict_get, Ograft_get, Oschema_get, Olatent_get, Ostream_take, Oshape_of, Olocality_get, Oscar_why, Ofuture_claim, Otool_stream_poll, Odedup_get, Omerge_minds_get, Oparadox_collapse
 	.string	"\n"
 	.endr
-	.irp	n, omap_get, qor_else, Sstr_split, Sargs, Slist_dir, Skeys, Stxt_list, Irange, eget, eget_or, cpush, dlist_set, llist_rev, llist_slice, llist_sort, llist_filter, nmap_new, pmap_set
+	.irp	n, omap_get, Amap_at, Dmap_del, qor_else, Sstr_split, Sargs, Slist_dir, Skeys, Stxt_list, Irange, eget, eget_or, cpush, dlist_set, llist_rev, llist_slice, llist_sort, llist_filter, nmap_new, pmap_set
 	.string	"\n"
 	.endr
 	.irp	n, 2abs, 2adrenaline_set, 2attention_fast, 2big_add, 2big_less, 2big_mont, 2big_ninv, 2big_prog, 2big_sub, 2big_swap, 2calcify_count, 2calcify_hit, 2clamp, 2clock_merge

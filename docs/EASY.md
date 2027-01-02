@@ -112,7 +112,7 @@ m = {"a": 1}
 twice = (x) => x * 2
 if total > 5 { print("big") } else if total > 2 { print("some") } else { print("small") }
 print(xs[0])
-print(or_else(m["a"], 0))
+print(m["a"])
 print(twice(area(Circle(2))))
 switch quarter(8) {
     case Ok(v) { print(v) }
@@ -140,7 +140,7 @@ f/main()>U/io{
   twice:=|x|x*2
   ?total>5{print("big")}:{?total>2{print("some")}:{print("small")}}
   print(get(xs,0))
-  print(or_else(map_get(m,"a"),0))
+  print(map_at(m,"a"))
   print(twice(area(Circle(2))))
   #quarter(8){Ok(v)>{print(v)} Err(e)>{print(e)}}
   print(str_upper(sys.base("/tmp/home")))
@@ -215,7 +215,7 @@ HOME
 | `xs[0]`, `xs[0] = 5` | `get(xs,0)`, `xs=list_set(xs,0,5)` |
 | `xs += [4]` | `xs=push(xs,4)`, one `push` for each item |
 | `m = {"a": 1}` | `m:=map_set(map_new(),"a",1)` |
-| `m["a"]`, `m["a"] = 2` | `map_get(m,"a")`, `m=map_set(m,"a",2)` |
+| `m["a"]`, `m["a"] = 2` | `map_at(m,"a")`, `m=map_set(m,"a",2)` |
 | `a % b` | `a-a/b*b` |
 | `p.x = 5` | `p=P{x:5 y:p.y}`, the record made again |
 | `"age {n}"`, `"age " + n` | the pieces joined, each made text |
@@ -353,7 +353,7 @@ The first `x = ...` in a function makes the variable; a later `x = ...` changes 
 | `list_set(xs,0,5)` | `xs[0] = 5` |
 | `push(xs,4)` | `xs += [4]` |
 | `map_new()` plus `map_set` | `m = {"a": 1}` |
-| `map_get(m,"a")` | `m["a"]` |
+| `map_at(m,"a")` | `m["a"]` |
 | `map_set(m,"a",2)` | `m["a"] = 2` |
 | `a-a/b*b` | `a % b` |
 | `^str_concat("hi",name)` | `return "hi" + name` or `return "hi {name}"` |
@@ -368,7 +368,9 @@ Every compact name still works, so `str_contains(s, t)` and `contains(s, t)` mea
 
 For maps and options:
 
-- `m["a"]` means `map_get(m, "a")`, which gives an `Option`. Use `or_else(m["a"], 0)` when you want a plain value.
+- `m["a"]` is the value, as `xs[0]` is. When the key is not there the program stops and names it: `E515: the map has no a`. For a key that may be missing, `map_or(m, "a", 0)` gives another value and `map_get(m, "a")` gives `none`. `if map_get(m, "a") != none { ... }` asks whether it is there.
+- `m["a"] += 1` starts from 0 when the key is not there, so that counting needs nothing before it.
+- `m = map_del(m, "a")` takes the key out. Another variable that had that map keeps it.
 - `none` is `None`. Where an `Option` is expected, a plain value becomes `Some(value)`. Inside `if u != none { ... }`, `u` is the value it holds.
 - `try f()` runs `f()` and gives its value when it is `Ok`; when it is `Err`, it returns that error from the current function.
 
@@ -423,7 +425,7 @@ for p in points {
 }
 m = {"total": total}
 print(describe(points[0]))
-print(or_else(m["total"], 0))
+print(m["total"])
 switch check(6, 2) {
     case Ok(v) { print(v) }
     case Err(e) { print(e) }
@@ -460,7 +462,7 @@ f/main()>U/io{
   }
   m:=map_set(map_new(),"total",total)
   print(describe(get(points,0)))
-  print(or_else(map_get(m,"total"),0))
+  print(map_at(m,"total"))
   #check(6,2){
     Ok(v)>{
       print(v)

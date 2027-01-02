@@ -1,0 +1,131 @@
+// expect: {} {"a":1,"b":2,"ñandú":3,"日本":4}
+// expect: first: {"b":2,"ñandú":3,"日本":4}
+// expect: middle: {"a":1,"b":2,"日本":4}
+// expect: last: {"a":1,"b":2,"ñandú":3}
+// expect: not there: {"a":1,"b":2,"ñandú":3,"日本":4}
+// expect: twice: {"a":1,"ñandú":3,"日本":4}
+// expect: put again: {"a":1,"ñandú":3,"日本":4,"b":9}
+// expect: the one before: {"a":1,"b":2,"ñandú":3,"日本":4}
+// expect: read: 1 4 7 3
+// expect: 0 wrong of 12000
+// expect: none there: E515 a E515 日本 E515 b
+// expect: another type: E319 E319 E319
+// expect: the easy form: 1 true 3 {"a":1,"n":1}
+// expect: the value is no Option: 3 of 3
+// expect: there and back: the same
+// limit: 60
+// #1233: map_del gives a map without a key and leaves the other, m["a"] of the easy form is the value, and a key that is not there is said.
+m/map_del_test
+i/proc
+i/sys
+f/js(m:M[S,I])>S{^json_stringify(m)}
+/// what the same changes give in two lists, without any map
+f/plain(ks:L[S],vs:L[I])>S{
+  out:=[]
+  %i~range(0,len(ks)){out=push(out,str_join(["\"",get(ks,i),"\":",str_int(get(vs,i))],""))}
+  ^str_join(["{",str_join(out,","),"}"],"")
+}
+f/where(ks:L[S],k:S)>I{
+  %i~range(0,len(ks)){?get(ks,i)==k{^i}}
+  ^0-1
+}
+/// many changes one after another: each map also as it was before the last change
+f/many(rounds:I,names:I)>I{
+  wrong:=0
+  m:=map_set(map_new(),"k0",0)
+  ks:=["k0"]
+  vs:=[0]
+  n:=1
+  %r~range(0,rounds){
+    n=mod(wrapping_add(wrapping_mul(n,1103515245),12345),2147483648)
+    k:=str_join(["k",str_int(mod(n/65536,names))],"")
+    before:=m
+    said:=plain(ks,vs)
+    i:=where(ks,k)
+    ?mod(n/16,2)==0{
+      m=map_set(m,k,r)
+      ?i<0{
+        ks=push(ks,k)
+        vs=push(vs,r)
+      }:{vs=list_set(vs,i,r)}
+    }:{
+      m=map_del(m,k)
+      ?i>=0{
+        a:=list_slice(ks,0,i)
+        %x~list_slice(ks,i+1,len(ks)){a=push(a,x)}
+        b:=list_slice(vs,0,i)
+        %x~list_slice(vs,i+1,len(vs)){b=push(b,x)}
+        ks=a
+        vs=b
+      }
+    }
+    ?js(before)!=said or js(m)!=plain(ks,vs){wrong=wrong+1}
+    j:=where(ks,k)
+    ?j>=0 and map_at(m,k)!=get(vs,j){wrong=wrong+1}
+  }
+  ^wrong
+}
+f/run(lyn:S,args:L[S])>S/io{
+  line:=[lyn]
+  %a~args{line=push(line,a)}
+  ^get(proc.run(line,[],"",20000),1)
+}
+f/code(said:S)>S{
+  i:=str_find(said,": E")
+  ?i<0{^"none"}
+  ^str_slice(said,i+2,i+6)
+}
+/// the key that an error names
+f/key(said:S)>S{
+  i:=str_find(said,"has no `")
+  ?i<0{^"?"}
+  rest:=str_slice(said,i+8,str_len(said))
+  ^str_slice(rest,0,str_find(rest,"`"))
+}
+f/main()>U/io,fs{
+  m:=map_set(map_set(map_set(map_set(map_new(),"a",1),"b",2),"ñandú",3),"日本",4)
+  print(str_join([json_stringify(map_del(map_new(),"a")),js(m)]," "))
+  print(str_concat("first: ",js(map_del(m,"a"))))
+  print(str_concat("middle: ",js(map_del(m,"ñandú"))))
+  print(str_concat("last: ",js(map_del(m,"日本"))))
+  print(str_concat("not there: ",js(map_del(m,"z"))))
+  n:=map_del(map_del(m,"b"),"b")
+  print(str_concat("twice: ",js(n)))
+  n=map_set(n,"b",9)
+  print(str_concat("put again: ",js(n)))
+  print(str_concat("the one before: ",js(m)))
+  print(str_join(["read: ",str_int(map_at(m,"a"))," ",str_int(map_at(m,"日本"))," ",str_int(map_at(json_parse("{\"x\":7}"),"x"))," ",str_int(get(list_map(["ñandú"],|k|map_at(m,k)),0))],""))
+  print(str_join([str_int(many(4000,5)+many(4000,20)+many(4000,90))," wrong of 12000"],""))
+  lyn:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("mapdel",str_int(sys.pid())))
+  at:=sys.join(d,"one.lyn")
+  says:=[]
+  %x~["print(map_at(map_new(),\"a\"))","m:=map_del(map_set(map_new(),\"日本\",1),\"日本\") print(map_at(m,\"日本\"))","print(map_at(json_parse(\"{\\\"a\\\":1}\"),\"b\"))"]{
+    write_file(at,str_join(["m/one\nf/main()>U/io{",x,"}\n"],""))
+    said:=run(lyn,[at])
+    says=push(says,str_join([code(said)," ",key(said)],""))
+  }
+  print(str_concat("none there: ",str_join(says," ")))
+  says=[]
+  %x~["print(map_del([1],\"a\"))","print(map_del(map_new(),1))","print(map_del(json_parse(\"{}\"),\"a\"))"]{
+    write_file(at,str_join(["m/one\nf/main()>U/io{",x,"}\n"],""))
+    says=push(says,code(run(lyn,[at])))
+  }
+  print(str_concat("another type: ",str_join(says," ")))
+  write_file(at,"m = {\"a\": 1, \"b\": 2}\nj = json_parse(\"\\{\\\"x\\\":3}\")\nold = m\nm = map_del(m, \"b\")\nm[\"n\"] += 1\nprint(old[\"a\"], map_get(m, \"b\") == none, j[\"x\"], json_stringify(m))\n")
+  first:=run(lyn,[at])
+  print(str_join(["the easy form: ",str_trim(first)],""))
+  two:=sys.join(d,"two.lyn")
+  right:=0
+  %x~[["print(or_else(m[\"a\"], 0))","`map_or(m, k, other)`"],["if m[\"a\"] != none { print(1) }","`map_get(m, k)`"],["print(none == m[\"a\"])","`map_get(m, k)`"]]{
+    write_file(two,str_join(["m = {\"a\": 1}\n",get(x,0),"\n"],""))
+    ?str_contains(run(lyn,["--check",two]),get(x,1)){right=right+1}
+  }
+  print(str_join(["the value is no Option: ",str_int(right)," of 3"],""))
+  compact:=run(lyn,["compact",at])
+  write_file(two,compact)
+  again:=run(lyn,["easy",two])
+  write_file(two,again)
+  ?run(lyn,[two])==first and str_contains(compact,"map_at(old,\"a\")") and str_contains(again,"old[\"a\"]"){print("there and back: the same")}:{print(str_join(["there and back: ",again],""))}
+  _gone:=sys.remove_tree(d)
+}

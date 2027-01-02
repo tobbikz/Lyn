@@ -2929,6 +2929,7 @@ i_pure:	.string	"str_packed"
 	.string	"str_chr"
 	.string	"str_contains"
 	.string	"map_or"
+	.string	"map_at"
 	.byte	0
 	.text
 

@@ -1,5 +1,5 @@
 // expect: forms: 14 programs, 0 wrong
-// expect: mistakes: 18, 0 wrong
+// expect: mistakes: 19, 0 wrong
 // expect: files: 0 wrong
 // limit: 60
 // #1140: nobody could write a program with if, for, struct and "age {n}". Each program here is in the easy form, runs from its text and as --aot made it, and
@@ -21,7 +21,7 @@ f/forms(d:S)>I/io,fs,ffi{
     ["texts","n = 3\nname = \"Ana\"\nprint(\"{name} has {n} \\{x}\")\nprint(\"a\" + n + true)\nprint(\"sum {1 + 2 * 3}\", 1.5, [1, 2])\n","Ana has 3 {x}\na3true\nsum 7 1.5 [1,2]"],
     ["blocks","n = 5\nif (n > 9)\n{\n    print(\"big\")\n}\nelse if n > 3 { print(\"some\") } else { print(\"small\") }\nwhile n > 0 { n -= 2; if n == 1 { break } }\nprint(n)\nfor i in 0..3 { if i == 1 { continue }\n print(i) }\n","some\n1\n0\n2"],
     ["lists","xs = [5, 6]\nxs += [7, 8]\nxs[1] += 100\nprint(xs, len(xs), xs[3])\ngrid = [[1, 2], [3, 4]]\ngrid[1][0] = 9\nprint(grid)\nys = []\nys += xs\nprint(len(ys))\n","[5,106,7,8] 4 8\n[[1, 2], [9, 4]]\n4"],
-    ["maps","ages = {\"Ana\": 30}\nages[\"Bob\"] = 25\nages[\"Bob\"] += 1\nfor who in ages { print(who, ages[who]) }\nage = ages[\"Zoe\"]\nif age == none { print(\"nobody\") } else { print(age + 1) }\nif ages[\"Ana\"] != none { print(\"Ana is there\") }\n","Ana 30\nBob 26\nnobody\nAna is there"],
+    ["maps","ages = {\"Ana\": 30}\nages[\"Bob\"] = 25\nages[\"Bob\"] += 1\nfor who in ages { print(who, ages[who]) }\nage = map_get(ages, \"Zoe\")\nif age == none { print(\"nobody\") } else { print(age + 1) }\nif map_get(ages, \"Ana\") != none { print(\"Ana is there\") }\n","Ana 30\nBob 26\nnobody\nAna is there"],
     ["records","struct P { x, y }\nstruct Box { P at, list<int> xs }\nb = Box(P(1, 2), [1])\nb.at.x = 5\nb.xs[0] = 7\nc = Box(at: P(y: 1, x: 2), xs: [])\nprint(b.at.x, b.at.y, b.xs, c.at.x)\n","5 2 [7] 2"],
     ["cases","enum E { Dot, Pt(int, string) }\nfn say(e) {\n    switch e {\n        case Dot { return \"dot\" }\n        case Pt(n, s) { return \"{s}{n}\" }\n    }\n}\nprint(say(Dot), say(Pt(3, \"p\")))\nswitch 4 { case 1 { print(\"one\") } default { print(\"other\") } }\n","dot p3\nother"],
     ["two types","fn same(v) { return v }\nfn first<T>(list<T> xs) { return xs[0] }\nprint(same(1), same(\"a\"), same([1]))\nprint(first([\"b\"]), first([2]))\n","1 a [1]\nb 2"],
@@ -55,6 +55,7 @@ f/mistakes(d:S)>I/io,fs,ffi{
   bad:=0
   xs:=[
     ["x = 1\nif x > 0 { print(x)\n","line 3, column 1: `}` has to be here, for the `{` of line 2"],
+    ["m = {\"a\": 1}\nage = m[\"a\"]\nif age == none { print(1) }\n","line 3, column 8: this is int, and never none"],
     ["x = 5 5\n","line 1, column 7: a statement ends with its line"],
     ["\nx = (1 + 2\nprint(x)\n","line 3, column 1: `)` has to be here, for the `(` of column 5"],
     ["fn f(a) { return a }\n","line 1, column 6: the type of `a` is not known"],
