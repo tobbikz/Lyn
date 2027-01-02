@@ -120,7 +120,10 @@ aux:	.skip	8				/* what the kernel says of the program, after its environment */
 	jmp	sys_go
 	.endm
 	.balign	16
-sys_go:	movq	%rcx, %r10
+sys_go:	cmpl	$0, sy_on(%rip)
+	jne	sy_go				/* a program in a world of its own (ffi.S) */
+	.globl	sys_true
+sys_true: movq	%rcx, %r10
 	syscall
 	cmpq	$-4096, %rax
 	ja	sys_bad
@@ -130,7 +133,17 @@ sys_bad: negl	%eax
 	movq	$-1, %rax
 	ret
 	FN	syscall
+	cmpl	$0, sy_on(%rip)
+	je	1f
 	movq	%rdi, %rax
+	movq	%rsi, %rdi
+	movq	%rdx, %rsi
+	movq	%rcx, %rdx
+	movq	%r8, %rcx
+	movq	%r9, %r8
+	movq	8(%rsp), %r9
+	jmp	sy_go
+1:	movq	%rdi, %rax
 	movq	%rsi, %rdi
 	movq	%rdx, %rsi
 	movq	%rcx, %rdx
@@ -249,6 +262,8 @@ sys_bad: negl	%eax
 /* What time it is. The kernel leaves in the memory of each program a function that says it without a call to the system (vdso), several times faster. It is looked for
  * the first time; where it is not, as in Windows, the system is asked. Who calls these keeps all its registers but rax, rcx and r11, as with a call to the system */
 	FN	clock_gettime			/* rdi which clock  rsi 16 bytes: seconds and ns */
+	cmpq	$0, sy_clock(%rip)
+	jne	4f
 	movq	in_mem(%rip), %rax
 	cmpq	$1, %rax
 	jbe	2f
@@ -280,6 +295,17 @@ sys_bad: negl	%eax
 	ja	1b
 3:	movl	$228, %eax
 	jmp	sys_go
+4:	movq	sy_clock(%rip), %rax		/* the clock that somebody set, in ms */
+	pushq	%rdx
+	xorl	%edx, %edx
+	movl	$1000, %ecx
+	divq	%rcx
+	movq	%rax, (%rsi)
+	imulq	$1000000, %rdx, %rdx
+	movq	%rdx, 8(%rsi)
+	popq	%rdx
+	xorl	%eax, %eax
+	ret
 	FN	gettimeofday			/* rdi 16 bytes: seconds and us  rsi the zone, that nobody asks for */
 	testq	%rsi, %rsi
 	jne	1f
@@ -425,6 +451,8 @@ mem_name: .string "__vdso_clock_gettime"
 	xorl	%ecx, %ecx
 	jmp	wait4
 	FN	vfork					/* the one it makes uses our stack: the place to come back to stays in a register */
+	cmpl	$0, sy_on(%rip)
+	jne	fork				/* it is refused there */
 	popq	%rdx
 	movl	$58, %eax
 	syscall
@@ -435,7 +463,17 @@ mem_name: .string "__vdso_clock_gettime"
 	FN	getcwd
 	pushq	%rdi
 	movl	$79, %eax
-	syscall
+	cmpl	$0, sy_on(%rip)
+	je	2f
+	call	sy_go
+	popq	%rdi
+	movq	%rax, %rcx
+	movq	%rdi, %rax
+	testq	%rcx, %rcx
+	jns	3f
+	xorl	%eax, %eax
+3:	ret
+2:	syscall
 	popq	%rdi
 	testq	%rax, %rax
 	js	1f

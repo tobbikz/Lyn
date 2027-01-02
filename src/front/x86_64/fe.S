@@ -927,6 +927,8 @@ find_method:
 die:
 	cmpb	$1, (%rdi)			/* of the text of a program: syntax.S says it */
 	je	syn_die
+	movl	$0, sy_on(%rip)			/* the mistake is told in the true world: its line is in a true file */
+	movq	$0, sy_clock(%rip)
 	pushq	%rbx
 	leaq	16(%rsp), %r10			/* arguments on the stack */
 	movq	%rdi, %rbx

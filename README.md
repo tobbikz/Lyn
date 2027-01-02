@@ -166,6 +166,7 @@ While it begins with `0.`, what works today can change in the next version. Befo
 - [Plan](docs/PLAN.md): steps from trusted input only.
 - [Dates](docs/DATES.md): a date across a time zone.
 - [Decimals](docs/DEC.md): exact decimals for money, without Float.
+- [A world for a test](docs/FAKE.md): files, the clock and the network are of the test, and the code is the same.
 - [Properties](docs/PROP.md): a generated test from a seed, with shrink and replay.
 - [Prove](docs/PROVE.md): a range, an index, `@pre` or `@post` at check time.
 - [Fuzz](docs/FUZZ.md): damaged programs that must not signal 11 or hang.

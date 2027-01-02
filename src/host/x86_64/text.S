@@ -1536,6 +1536,8 @@ tx_tab:
 	TX	list_sort, 5, 0
 	TX	px_new, 1, 40
 	TX	px_free, 1, 40
+	TX	sys_as, 6, 40
+	TX	sys_clock, 1, 40
 	TX	stack_new, 1, 40
 	TX	stack_go, 1, 40
 	TX	stack_gave, 6, 40

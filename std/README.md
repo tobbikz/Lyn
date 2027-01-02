@@ -36,6 +36,7 @@ Short programs for several of these kits are in [`../examples/`](../examples/): 
 | `task` | Several things at once, in blocks that wait for all of them: `all` `each` `race` `within` `group` `start` `go` `value`; channels; `map` and `cores` for several cores; `lock`; `wait` and `write` for who waits for something from outside ([TASKS.md](../docs/TASKS.md), #782) |
 | `date` | `date.at`, `date.across` and `date.show`: a date across `UTC`, `UTC+H`, `UTC-H:MM`, or a name the system knows (#812) |
 | `dec` | Exact decimals for money, as texts: `dec.sum` `dec.sub` `dec.mul` `dec.cmp`, without Float (#813) |
+| `fake` | A world for a test: files in memory, a clock and a network of its own, for code that stays as it is ([FAKE.md](../docs/FAKE.md), #699) |
 | `prop` | `prop.holds`: a property from a seed; a failure shrinks and prints the command that repeats it (#700) |
 | `seed` | `seed.require`: two runs with the same `rand` seed. A mismatch names the seed (#1050) |
 
