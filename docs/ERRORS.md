@@ -23,7 +23,7 @@ Each `Exxx` that a program can print. `lyn explain CODE` prints the cause, a bad
 | `E318` | an `I` where an `F` is declared |
 | `E319` | a function of the language that gets something it does not take |
 | `E320` | `+`, `-`, `*` or `/` of what is no number |
-| `E321` | a condition that is not a `B`, or a comparison the two types do not allow |
+| `E321` | a condition that is not a `B`, or a comparison the two types do not allow. 0, `""` and an empty list are not false: the error says how to ask it, as in `n==0`, `s!=""` or `len(xs)==0` |
 | `E322` | an effect that there is not |
 | `E323` | a written number that does not fit in an `I` |
 | `E324` | a value with more than 20,000 things one inside of the other |

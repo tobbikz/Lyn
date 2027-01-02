@@ -17,7 +17,9 @@ f/try(dir:S,how:L[S],body:S,want:S)>I/io,fs{
   ^1
 }
 f/num(c:S,got:S)>S{^str_join(["E320: `",c,"` is for numbers, and here it gets ",got],"")}
-f/cond(got:S)>S{^str_join(["E321: a condition is a B, and here it is ",got,": say what is asked, as in n!=0"],"")}
+f/cond(got:S,ask:S)>S{^str_join(["E321: a condition is a B, and here it is ",got,": say what is asked, as in ",ask],"")}
+/// #1250: and of a `not` nobody is told of a == that is not there
+f/no(got:S,ask:S)>S{^str_join(["E321: `not` is for a B, and here it is ",got,": say what is asked, as in ",ask],"")}
 f/order(c:S,a:S,b:S)>S{^str_join(["E321: `",c,"` compares two numbers or two texts, and here it gets ",a," and ",b],"")}
 f/same(c:S,a:S,b:S)>S{^str_join(["E321: `",c,"` compares two values of the same type, and here it gets ",a," and ",b],"")}
 f/main()>U/io,fs{
@@ -28,12 +30,12 @@ f/main()>U/io,fs{
   bad=bad+try(d,c,"print(3>\"a\")",order(">","I","S"))
   bad=bad+try(d,c,"print(1==\"1\")",same("==","I","S"))
   bad=bad+try(d,[],"print(json_parse(\"1\")==\"1\")","")
-  bad=bad+try(d,c,"?5{print(\"five\")}",cond("I"))
-  bad=bad+try(d,c,"?\"a\"{print(1)}",cond("S"))
-  bad=bad+try(d,c,"n:=2 @n{n=n-1}",cond("I"))
-  bad=bad+try(d,c,"xs:=[1]\n ?xs{print(1)}",cond("L[I]"))
-  bad=bad+try(d,c,"print(1 && true)",cond("I"))
-  bad=bad+try(d,c,"print(true || \"a\")",cond("S"))
+  bad=bad+try(d,c,"?5{print(\"five\")}",cond("I","n!=0"))
+  bad=bad+try(d,c,"?\"a\"{print(1)}",cond("S","s!=\"\""))
+  bad=bad+try(d,c,"n:=2 @n{n=n-1}",cond("I","n!=0"))
+  bad=bad+try(d,c,"xs:=[1]\n ?xs{print(1)}",cond("L[I]","len(xs)>0"))
+  bad=bad+try(d,c,"print(1 && true)",cond("I","n!=0"))
+  bad=bad+try(d,c,"print(true || \"a\")",cond("S","s!=\"\""))
   bad=bad+try(d,c,"print(get(\"abc\",1))","E319: `get` takes L as argument 1, and here it gets S")
   bad=bad+try(d,c,"print(\"a\"+\"b\")",num("+",str_concat("S",join)))
   bad=bad+try(d,c,"s:=\"a\" print(2*s)",num("*","S"))
@@ -45,7 +47,14 @@ f/main()>U/io,fs{
   bad=bad+try(d,c,"print([1]==[\"a\"])",same("==","L[I]","L[S]"))
   bad=bad+try(d,c,"print(P{x:1}!=1)",same("!=","P","I"))
   bad=bad+try(d,c,"print(\"true\"==true)",same("==","S","B"))
-  bad=bad+try(d,c,"n:=3 print(not n)",same("==","I","B"))
+  bad=bad+try(d,c,"n:=3 print(not n)",no("I","n==0"))
+  bad=bad+try(d,c,"?not \"\"{print(1)}",no("S","s==\"\""))
+  bad=bad+try(d,c,"?not [1]{print(1)}",no("L[I]","len(xs)==0"))
+  bad=bad+try(d,c,"?not map_new(){print(1)}",no("M[S,?]","len(m)==0"))
+  bad=bad+try(d,c,"?2.5{print(1)}",cond("F","x!=0.0"))
+  bad=bad+try(d,c,"?map_set(map_new(),\"a\",1){print(1)}",cond("M[S,I]","len(m)>0"))
+  bad=bad+try(d,c,"?not Some(1){print(1)}","E321: a condition is a B, and here it is Option[I]: open it first, with a match, `?` or or_else")
+  bad=bad+try(d,c,"print(not true==false)","")
   t:="j:=json_parse(\"\\\"b\\\"\") "
   l:="j:=json_parse(\"[1]\") "
   n:="j:=json_parse(\"null\") "
