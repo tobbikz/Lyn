@@ -45,6 +45,7 @@ m/examples
     "install\tlyn install prefix",
     "lint\tlyn lint hello.lyn",
     "ls\tlyn ls",
+    "lsp\tlyn lsp",
     "mkdir\tlyn mkdir d",
     "mutate\tlyn mutate hello.lyn hello_test.lyn",
     "mv\tlyn mv c.txt d.txt",

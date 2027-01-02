@@ -66,6 +66,7 @@ lyn code app.lyn NAME            # the bytes of the machine code of one function
 lyn try CODE...                  # try many pieces at once; -s WORDS finds, -e E### explains, -f FILE checks a file whole (docs/TRY.md)
 lyn explain CODE                 # cause, a bad example and a good one of that error. lyn explain --list names every code
 lyn --check --json FILE          # the mistakes of --check as JSON: code, file, line, column, message and a suggested fix. The same as lyn --json --check FILE
+lyn lsp                          # language server on stdin and stdout: publishes --check errors and answers textDocument/definition (#725)
 lyn doc str                      # docs from /// of a module; lyn doc --find TEXT searches a signature; lyn doc NAME also names public functions with no /// line
 lyn debug app.lyn                # stop at the first statement
 lyn debug app.lyn 42 util_fn     # stop at line 42 and on entry to util_fn; after -- the arguments of the program

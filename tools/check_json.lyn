@@ -34,10 +34,16 @@ f/fix_of(code:S)>S{
 f/letters(s:S,upto:I)>I{
   n:=0
   i:=0
-  @i<upto and i<str_len(s){
+  len:=str_len(s)
+  lim:=upto
+  ?lim>len{lim=len}
+  @i<lim{
+    p:=str_packed(s,i)
+    cp:=p/8
+    w:=p-cp*8
+    ?w<1 or w>4{w=1}
     n=n+1
-    i=i+1
-    @i<str_len(s) and str_packed(s,i)/8>=128 and str_packed(s,i)/8<192{i=i+1}
+    i=i+w
   }
   ^n
 }
@@ -84,7 +90,7 @@ f/one(code:S,file:S,line:I,col:I,msg:S)>S{
 f/main()>U/io,fs{
   a:=args()
   ?len(a)<1{
-    r:=sys.say("check_json: FILE")
+    _r:=sys.say("check_json: FILE")
     exit(2)
   }
   file:=get(a,0)
