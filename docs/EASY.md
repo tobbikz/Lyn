@@ -166,6 +166,7 @@ HOME
 | `f/main()>U/io{...}` | statements outside of any function, or `fn main() { ... }` |
 | `x:=1` then `x=2` | `x = 1` then `x = 2` |
 | a second `x:=1` | `let x = 1` |
+| `v/seen:I=0` | `global seen = 0` or `global int seen = 0`, outside of any function |
 | `?a{...}:{?b{...}:{...}}` | `if a { ... } else if b { ... } else { ... }` |
 | `@a{...}` | `while a { ... }` |
 | `%x~xs{...}`, `%i~range(0,9){...}` | `for x in xs { ... }`, `for i in 0..9 { ... }` |
@@ -196,6 +197,7 @@ HOME
 - **Lines.** A line break ends a statement. `;` is needed only between two statements on one line. A line that ends with an operator or a comma, or is inside `(` or `[`, goes on.
 - **Parentheses** around the condition of `if`, `while`, `for` and `switch` are optional. Braces are required.
 - **Variables.** The first `x = ...` in a function makes `x`, and later ones change it. A variable made inside a block lives as it does in the compact form.
+- **`global seen = 0`**, outside of any function, is a value that the module remembers from one call to the next. Any function of the file reads it and changes it with `seen += 1`, and no other file does. A variable with that name is an error. Inside `if last != none { ... }` a `global` is still an `Option`, as another function may have changed it: write `v = last` first.
 - **`switch`** runs one case and needs no `break`. It covers every case or has `default`.
 - **`none`** is `None`. Where an `Option` is expected, a plain value becomes `Some(value)`. Inside `if u != none { ... }`, `u` is the value it holds.
 - **Comments** stay where they are in both directions.

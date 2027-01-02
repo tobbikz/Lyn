@@ -8,6 +8,7 @@ i/proc
 
 f/rows()>L[L[S]]{
   ^[
+    ["m","m/a\nv/a:I=0\nf/main()>U/io{a:=1 print(a)}\n"],
     ["c","x:=1 x=\"s\""],["c","x:=0 x=2.5"],["c","x:=1.0 n:=2 x=n"],["t","f/g(x:I)>I{x=\"s\" ^1}"],["c","x:=[1,\"a\"]"],
     ["m","m/a\ni/other\ni/two\nf/main()>U/io{\n}\n"],["m","m/a\ni/mine\nf/g()>S{^sys.why(\"a\")}\ni/sys\nf/main()>U/io{\n}\n"],
     ["c","nope()"],["c","estop_interrupt()"],["c","verify_gate(\"a\")"],["r","print([skill_register(\"a\",\"1\",\"c\"),skill_register(\"b\",\"1\",\"c\")])"],["c","x:=sys.nope()"],
@@ -135,7 +136,7 @@ f/main()>U/io,fs{
   }
   n:=0
   all:=0
-  %f~["front/x86_64/fe.S","front/x86_64/fe_surface.S","front/x86_64/defer.S","host/x86_64/text.S","host/x86_64/kits.S","host/x86_64/jit.S","host/x86_64/json.S","host/x86_64/spine.S","host/x86_64/words.S","front/x86_64/marks.S"]{
+  %f~["front/x86_64/fe.S","front/x86_64/fe_surface.S","front/x86_64/defer.S","host/x86_64/text.S","host/x86_64/kits.S","host/x86_64/jit.S","host/x86_64/json.S","host/x86_64/spine.S","host/x86_64/words.S","front/x86_64/marks.S","front/x86_64/values.S"]{
     %m~messages(str_concat("../../src/",f)){
       seen:=false
       all=all+1

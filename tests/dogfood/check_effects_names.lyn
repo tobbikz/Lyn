@@ -19,8 +19,8 @@ f/main()>U/io,fs{
   d:=sys.own_tmp("check_effects_names")
   bad:=0
   c:=["--check"]
-  bad=bad+try(d,c,"m/a\nf/g()>I/io,zapato{^1}\nf/main()>U/io{print(1)}\n","line 2: E322: there is no effect `zapato`: there are io, fs, net, ffi, xc and tui, and bio, medic, climate, robotics, finance and law")
-  bad=bad+try(d,c,"m/a\nf/g()>I/nte{^1}\nf/main()>U/io{print(1)}\n","line 2: E322: there is no effect `nte`: there are io, fs, net, ffi, xc and tui, and bio, medic, climate, robotics, finance and law")
+  bad=bad+try(d,c,"m/a\nf/g()>I/io,zapato{^1}\nf/main()>U/io{print(1)}\n","line 2: E322: there is no effect `zapato`: there are io, fs, net, ffi, xc, tui and state, and bio, medic, climate, robotics, finance and law")
+  bad=bad+try(d,c,"m/a\nf/g()>I/nte{^1}\nf/main()>U/io{print(1)}\n","line 2: E322: there is no effect `nte`: there are io, fs, net, ffi, xc, tui and state, and bio, medic, climate, robotics, finance and law")
   bad=bad+try(d,c,"m/a\nf/g()>I/fz{^1}\nf/main()>U/io{print(1)}\n","line 2: E322: there is no effect `fz`: is it `fs`?")
   bad=bad+try(d,[],"m/a\nf/g()>I/io,neet{^1}\nf/main()>U/io{print(1)}\n","line 2: E322: there is no effect `neet`: is it `net`?")
   bad=bad+try(d,[],"m/a\nf/g()>I/io,fs,net,ffi,xc,tui{^1}\nf/main()>U/io{print(1)}\n","")

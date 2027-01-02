@@ -189,7 +189,7 @@ f/single(p:P)>N/io,ffi{
         }
         a=node("call","",add(xs,list_to(p,")")),k.l)
       }:{a=node("call","",add([a],list_to(p,")")),k.l)}
-    }:{?o.k==5 and o.s=="."{
+    }:{?o.k==5 and o.s=="." and (o.nl==false or next(p,1).s!="f" or next(p,2).s!="/"){
       _k:=step(p)
       q:=step(p)
       a=node("field",q.s,[a],k.l)
@@ -735,16 +735,19 @@ f/set_of(p:P,n:N)>S/io,ffi{
   _a:=ffi_put(z,0,8,0)
   _a=ffi_put(z,8,8,0)
   mine:=map_new()
+  /// what the module remembers as a text
+  kept:=map_new()
   i:=0
   @i+2<len(rd.toks){
     a:=get(rd.toks,i)
     b:=get(rd.toks,i+1)
     c:=get(rd.toks,i+2)
     ?a.s=="f" and b.s=="/" and c.k==1{mine=map_set(mine,c.s,1)}
+    ?a.s=="v" and a.nl==true and b.s=="/" and i+4<len(rd.toks){?(get(rd.toks,i+4)).s=="S"{kept=map_set(kept,c.s,1)}}
     ?a.k==1 and (b.s==":=" or b.s==":" or b.s=="~"){mine=map_set(mine,a.s,1)}
     i=i+1
   }
-  p:=P{k:rd.toks z:z file:sys.base(file) mine:mine texts:map_new()}
+  p:=P{k:rd.toks z:z file:sys.base(file) mine:mine texts:kept}
   /// each item is lines, and says whether it is of more than one
   out:=[]
   @true{
@@ -803,10 +806,16 @@ f/set_of(p:P,n:N)>S/io,ffi{
       ?h.s=="r"{word="struct "}
       out=push(out,[l,str_join([word,q.s," { ",str_join(items,", ")," }"],""),"0"])
     }
+    ?h.s=="v"{
+      _k=wants(p,":")
+      t:=type(p)
+      _k=wants(p,"=")
+      out=push(out,[l,str_join(["global ",t," ",name(q.s)," = ",ex(p,expr(p,1))],""),"0"])
+    }
     ?h.s=="f"{
       _k=wants(p,"(")
       ps:=[]
-      texts:=map_new()
+      texts:=kept
       @sees(p,")")==false{
         n:=step(p)
         _k=wants(p,":")
@@ -856,8 +865,8 @@ f/set_of(p:P,n:N)>S/io,ffi{
         }
       }
     }
-    ?str_contains("miref",h.s)==false or h.k!=1{
-      _a=sys.fail(str_join(["lyn: line ",l,": m/ i/ f/ r/ or e/ has to be here, and there is `",h.s,"` in ",p.file],""))
+    ?str_contains("mirefv",h.s)==false or h.k!=1{
+      _a=sys.fail(str_join(["lyn: line ",l,": m/ i/ f/ v/ r/ or e/ has to be here, and there is `",h.s,"` in ",p.file],""))
     }
   }
   ^merge(out,rd)

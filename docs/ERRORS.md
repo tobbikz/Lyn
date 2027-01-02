@@ -18,7 +18,7 @@ Each `Exxx` that a program can print. `lyn explain CODE` prints the cause, a bad
 | `E312` | a function that says a number, and gives `None` |
 | `E313` | a function that says it gives a value, and has a way that ends without it |
 | `E314` | a function that is not `.f/`, used from another module |
-| `E315` | two functions, types, parameters or fields with the same name |
+| `E315` | two functions, types, parameters or fields with the same name, or a name that is already what the module remembers (`v/`) |
 | `E317` | a written number that no `F` is, because an `F` has 53 bits |
 | `E318` | an `I` where an `F` is declared |
 | `E319` | a function of the language that gets something it does not take |

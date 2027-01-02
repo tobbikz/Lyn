@@ -12,7 +12,10 @@
 	.set	SAY, 1200
 	.bss
 	.balign	8
-syn_last: .skip	8				/* the last file that was cut in pieces: 0 the one before  8 its pieces  16 its text */
+syn_last: .skip	8				/* the last file that was cut in pieces: 0 the one before  8 its pieces  16 its text  24 the pieces as they were written, when
+						 * values.S made others, and 32 how many */
+	.globl	syn_last
+syn_kept: .skip	24				/* while something is said of them: the pieces, how many and which one */
 syn_out: .skip	SAY
 syn_n:	.skip	4
 syn_t:	.skip	4				/* which piece it is */
@@ -23,8 +26,9 @@ syn_t:	.skip	4				/* which piece it is */
 	.type	syn_text, @function
 syn_text:
 	subq	$8, %rsp
-	movl	$24, %edi
+	movl	$40, %edi
 	call	aalloc
+	movq	$0, 24(%rax)
 	movq	syn_last(%rip), %rcx
 	movq	%rcx, (%rax)
 	movq	toks(%rip), %rcx
@@ -34,6 +38,20 @@ syn_text:
 	movq	%rax, syn_last(%rip)
 	addq	$8, %rsp
 	ret
+
+/* it was said: the pieces that are read again. Only rax is lost */
+	.globl	syn_back
+syn_back:
+	movq	syn_kept(%rip), %rax
+	testq	%rax, %rax
+	je	1f
+	movq	%rax, toks(%rip)
+	movl	syn_kept+8(%rip), %eax
+	movl	%eax, tok_n(%rip)
+	movl	syn_kept+16(%rip), %eax
+	movl	%eax, tp(%rip)
+	movq	$0, syn_kept(%rip)
+1:	ret
 
 /* rdi a format, rsi what goes in it, rdx too: after what is said already */
 sy_say:
@@ -167,6 +185,9 @@ sy_column:
 1:	testq	%rax, %rax
 	je	.Lsc_no
 	movq	8(%rax), %rcx
+	cmpq	toks(%rip), %rcx
+	je	2f
+	movq	24(%rax), %rcx
 	cmpq	toks(%rip), %rcx
 	je	2f
 	movq	(%rax), %rax
@@ -327,7 +348,29 @@ sy_open:
 syn_die:
 	andq	$-16, %rsp
 	subq	$16, %rsp
-	movzbl	1(%rdi), %r13d
+	movq	syn_last(%rip), %rax		/* the pieces that were written, and not what values.S made of them */
+1:	testq	%rax, %rax
+	je	2f
+	movq	toks(%rip), %rcx
+	cmpq	8(%rax), %rcx
+	movq	(%rax), %r8
+	cmovne	%r8, %rax
+	jne	1b
+	movq	24(%rax), %r8
+	testq	%r8, %r8
+	je	2f
+	movq	%rcx, syn_kept(%rip)
+	movslq	tp(%rip), %r9
+	movq	%r9, syn_kept+16(%rip)
+	shlq	$5, %r9
+	movl	28(%rcx,%r9), %ecx
+	movl	%ecx, tp(%rip)
+	movq	%r8, toks(%rip)
+	movl	32(%rax), %ecx
+	movl	tok_n(%rip), %r8d
+	movq	%r8, syn_kept+8(%rip)
+	movl	%ecx, tok_n(%rip)
+2:	movzbl	1(%rdi), %r13d
 	movl	%esi, %r12d
 	movq	%rdx, %r14
 	xorl	%r15d, %r15d			/* the column */
@@ -783,7 +826,7 @@ sy_slash: .string "a `/` has to be right after this `%s`: %s"
 sy_open1: .string "the text that begins here has no \" at its end"
 sy_bad:	.string	"`%s` is no letter of Lyn"
 sy_byte: .string "there is a byte %d, that is no letter of Lyn"
-hy_top:	.string	", and outside of a function a file only has m/name, i/name, r/Name{..}, e/Name{..}, f/name(..) and .f/name(..)"
+hy_top:	.string	", and outside of a function a file only has m/name, i/name, r/Name{..}, e/Name{..}, v/name:I=0, f/name(..) and .f/name(..)"
 hy_shut: .string ", and there is no `{` open before it"
 hy_eq:	.string	" (`=` gives a value to a name; what compares is `==`)"
 hy_loop: .string " (`@` goes on while something is true, @i<n{..}; over a list or a range it is %%x~xs{..})"

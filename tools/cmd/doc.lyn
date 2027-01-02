@@ -43,10 +43,10 @@ f/file_of(name:S)>S/io,fs{
   }
   ^""
 }
-f/decl(s:S)>B{^str_find(s,".f/")==0 or str_find(s,"f/")==0 or str_find(s,"r/")==0 or str_find(s,"e/")==0}
+f/decl(s:S)>B{^str_find(s,".f/")==0 or str_find(s,"f/")==0 or str_find(s,"r/")==0 or str_find(s,"e/")==0 or str_find(s,"v/")==0}
 /// what is written up to the body: the signature of a function, the whole line of a type
 f/head(s:S)>S{
-  ?str_find(s,"r/")==0 or str_find(s,"e/")==0{^str_trim(s)}
+  ?str_find(s,"r/")==0 or str_find(s,"e/")==0 or str_find(s,"v/")==0{^str_trim(s)}
   b:=str_find(s,"{")
   ?b<0{^str_trim(s)}
   ^str_trim(str_slice(s,0,b))
@@ -57,7 +57,7 @@ f/name_of(s:S)>S{
   i:=a
   @i<str_len(s){
     c:=str_slice(s,i,i+1)
-    ?c=="(" or c=="{" or c==" "{^str_slice(s,a,i)}
+    ?c=="(" or c=="{" or c==" " or c==":"{^str_slice(s,a,i)}
     i=i+1
   }
   ^str_slice(s,a,i)
@@ -82,7 +82,7 @@ f/parse(path:S)>L/io,fs{
           docs=[]
         }
         seen=true
-        items=push(items,[head(s),str_join(docs,"\n"),str_int(i),name_of(s),str_find(s,"f/")!=0])
+        items=push(items,[head(s),str_join(docs,"\n"),str_int(i),name_of(s),str_find(s,"f/")!=0 and str_find(s,"v/")!=0])
         docs=[]
       }:{
         ?seen==false and len(top)==0 and len(docs)>0 and str_trim(s)==""{

@@ -1205,6 +1205,24 @@ call_check:
 	jb	21b
 	jmp	.Lcc_ok
 3:	movq	%r13, %rdi
+	call	mv_call				/* what a module remembers: values.S */
+	jne	31f
+	testq	%r12, %r12
+	je	.Lcc_ok
+	testb	$2, 45(%r12)
+	jne	.Lcc_ok
+	movq	32(%rbx), %rax			/* its name is that of the call in the last argument */
+	movl	40(%rbx), %ecx
+	movq	-8(%rax,%rcx,8), %rax
+	movq	24(%rax), %r13
+	addq	$2, %r13
+	cmpq	$2, %r13			/* inside of a closure nobody knows them: rk_does */
+	jne	32f
+	leaq	mv_some(%rip), %r13
+32:
+	movl	$3, %ecx
+	jmp	.Lcc_effect
+31:	movq	%r13, %rdi
 	call	sp_row
 	testq	%rax, %rax
 	je	.Lcc_core
@@ -1284,7 +1302,10 @@ call_check:
 .Lcc_effect:
 	leaq	cc_eff(%rip), %rdx
 	leaq	(%rdx,%rcx,4), %rdx
-	leaq	t_eff(%rip), %rdi
+	cmpl	$3, %ecx
+	jb	1f
+	leaq	rk_state(%rip), %rdx
+1:	leaq	t_eff(%rip), %rdi
 	movq	%r13, %rsi
 	jmp	9b
 .Lcc_ok:

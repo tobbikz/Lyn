@@ -28,6 +28,7 @@ Every form of Lyn with one tested example. `tests/dogfood/syntax_reference.lyn` 
 | closure | `\|x\|x+1` · `\|a,b\|{…}` | A value; call it as `g(value)`. Its type is `Fn(I,S)>B`: what it takes, and what it gives ([below](#what-a-function-takes-and-gives-fnib)). |
 | List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | `[1,2,3]`, `get(xs, i)`, `get_or(xs, i, other)`, `map_new()`/`map_set`/`map_at`/`map_get`/`map_or`/`map_del`/`keys`, `tensor([...])`/`tensor_get`. `get_or(xs, i, other)` gives `other` when `i` is not in the list. `map_set` gives a map; the map that was passed in stays as it was. `keys(m)` walks the names. |
 | Epistemic | `V[T]` · `Inf[T]` · `Tn[T]` | Verified, Inferred, Tainted. A verifier returns `V[S,use]` (`use` is `path`, `sql`, `shell`, `program`, `html` or `url`). |
+| module value | `v/name:I=0` | It stays from one call to the next. Only its module uses it, with `/state` ([below](#what-a-module-remembers-v)). |
 | debug print | `dbg(x)` | Writes the file, the line, the expression and the value to standard error, and gives `x`. Needs `/io`. |
 
 ## Reading a file
@@ -151,6 +152,39 @@ f/main()>U/io{print("io")}
 ```text
 io
 ```
+
+`/io`, `/fs` and `/net` go up: who calls a function with one of them has it too. `/ffi` and `/state` are of the function that does it, and who calls that one does not say them.
+
+## What a module remembers `v/`
+
+`v/name:I=0` is a value that stays from one call to the next. It has its type and its first value, in one line.
+
+```lyn
+m/remembers
+v/seen:I=0
+v/names:M[S,I]=map_new()
+.f/number(name:S)>I/state{
+  #map_get(names,name){Some(n)>{^n} None>{}}
+  seen=seen+1
+  names=map_set(names,name,seen)
+  ^seen
+}
+f/main()>U/io{
+  print([number("Ana"),number("Bob"),number("Ana"),number("Zoë")])
+}
+```
+```text
+[1, 2, 1, 3]
+```
+
+- Only the functions of that module read it and change it. To other modules it does not exist: they call a function.
+- Who reads it or changes it says `/state`, or `--check` refuses it: `E311: seen needs / state`.
+- The name is of the whole file. A parameter, a variable or a function with the same name is refused (`E315`).
+- The first value is worked out once, the first time that somebody reads it. It cannot read another `v/`.
+- It always has the type that it says: `seen="a"` is refused, and so is a value of JSON of another type, when it runs.
+- What comes from outside and is kept there is from outside when it is read ([MARKS.md](MARKS.md)).
+- A program has up to 4,096 of them. Each process has its own. What a child changes is not seen by its father.
+- To change a key that a large map has already copies the map. A key that is new does not.
 
 ## Contracts and `ret`
 
