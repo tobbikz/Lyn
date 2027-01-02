@@ -11,6 +11,7 @@ i/task
 ///   h := net.reader(fd,20000)                 each wait at most 20 s
 ///   s := net.line(h)   ok := net.need(h,n)   p := net.at(h)   r := net.skip(h,n)   net.lost(h)
 ///   net.send(fd,ptr,n)   net.say(fd,"text")   net.close(fd)
+///   b := net.read_bytes(h,n)   net.write_bytes(fd,b)     what is no text
 
 f/c(n:S,a:L)>I/io,ffi{^ffi_call(ffi_sym(0,n),a)}
 f/ci(n:S,a:L)>I/io,ffi{^ffi_int(ffi_sym(0,n),a)}
@@ -188,6 +189,8 @@ f/hear(a:L[I],port:I)>Result[I,S]/io,net{
   _a=ffi_free(t)
   ^ok
 }
+/// all of those bytes, also those that are 0, or false
+.f/write_bytes(fd:I,b:Bytes)>B/io,ffi{^say_from(fd,bytes_mem(b),len(b),0-1)}
 
 /// reader: 0 fd  8 memory  16 from  24 to  32 room, small until more comes than fits (fill). Where there are many files open (its fd says it), one that has nothing, as when it waits, has no memory either: 0
 ///  40 ms per wait  48 why nothing more comes, see gone  56 until when all has to be here, 0 no such time  64 what task.wait waits for
@@ -338,6 +341,13 @@ f/letters(b:I,n:I)>S/io{
   r=skip(h,n)
   ^s
 }
+/// the next n bytes, and past them; none of them when they did not come: ask lost(h)
+.f/read_bytes(h:I,n:I)>Bytes/io{
+  ?n<1 or need(h,n)==false{^bytes(0)}
+  b:=mem_bytes(at(h),n)
+  _a:=skip(h,n)
+  ^b
+}
 /// up to the end of line, without it. "" also when the other side is gone: ask lost(h). No line is longer than 16 MB
 .f/line(h:I)>S/io{^one(h,16777216,false)}
 /// the same with a limit of our own, and a zero byte in it is wrong: what comes after it would not be seen. gone(h) says what happened
@@ -407,6 +417,15 @@ f/cut_line(h:I,size:I,strict:B)>S/io,ffi{
 .f/rest(h:I)>S/io{
   @fill(h,have(h)+65536)==true{}
   ^text0(h,have(h))
+}
+/// the same as bytes
+.f/rest_bytes(h:I)>Bytes/io{
+  @fill(h,have(h)+65536)==true{}
+  n:=have(h)
+  ?g(h,8)==0 or n<1{^bytes(0)}
+  b:=mem_bytes(at(h),n)
+  _a:=skip(h,n)
+  ^b
 }
 f/text0(h:I,n:I)>S/io{
   ?g(h,8)==0{^""}

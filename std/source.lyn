@@ -396,7 +396,7 @@ f/ending(lines:L[S],i:I)>I{
 /// ---- where a value goes ---------------------------------------------------------
 
 /// the places that take what comes to them: a file, the screen, the network, a program, SQL
-.f/place(name:S)>B{^has(["print","write_file","read_file","list_dir","http_get","sh_eval","proc_run","sql_eval","sql_ask","pg_eval","pg_ask","html_write","css_write","sys.line","sys.put","sys.say","sys.fail","proc.run","proc.start","proc.leave","web.fetch","web.save","net.say","net.send","ai.ask"],name)}
+.f/place(name:S)>B{^has(["print","write_file","write_bytes","read_file","read_bytes","list_dir","http_get","sh_eval","proc_run","sql_eval","sql_ask","pg_eval","pg_ask","html_write","css_write","sys.line","sys.put","sys.say","sys.fail","proc.run","proc.start","proc.leave","web.fetch","web.save","net.say","net.send","net.write_bytes","ai.ask"],name)}
 /// from the name v of the function start, all that it reaches, in the order found: "kind\tfile\tline\twhat". kind is value, call, back,
 /// verified or place. file is the path given, or the module a call went to. It follows names, a value written to a file and read again
 /// from the same path, and a call of another module. A function given as a value is not followed. paths and texts are the other files already read

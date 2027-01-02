@@ -3375,6 +3375,19 @@ sp_canon:
 	jne	.Lgk_cz0
 	movq	8(%rsp), %rax
 	movq	16(%rsp), %rcx
+	leaq	sp_bytes(%rip), %rdx
+	cmpq	16(%rcx), %rdx
+	jne	2f
+	cmpq	16(%rax), %rdx
+	jne	.Lgk_cz0
+	movq	%rax, %rdi
+	movq	%rcx, %rsi
+	call	by_same
+	testl	%eax, %eax
+	je	.Lgk_cz0
+	jmp	.Lgk_cz1
+2:	cmpq	16(%rax), %rdx
+	je	.Lgk_cz0
 	leaq	sp_ten(%rip), %rdx		/* a Ten has no fields */
 	cmpq	16(%rcx), %rdx
 	jne	1f
@@ -7210,6 +7223,20 @@ sp_tab:
 	.quad	n_pg_ask, h_pg_ask
 	.quad	n_map_or, h_map_or
 	.quad	mv_get, h_v_get
+	.quad	n_by_bytes, h_bytes
+	.quad	n_by_byte_at, h_byte_at
+	.quad	n_by_byte_put, h_byte_put
+	.quad	n_by_bytes_cut, h_bytes_cut
+	.quad	n_by_bytes_join, h_bytes_join
+	.quad	n_by_big_at, h_big_at
+	.quad	n_by_little_at, h_little_at
+	.quad	n_by_big_put, h_big_put
+	.quad	n_by_little_put, h_little_put
+	.quad	n_by_text_of, h_text_of
+	.quad	n_by_read_bytes, h_read_bytes
+	.quad	n_by_write_bytes, h_write_bytes
+	.quad	n_by_mem_bytes, h_mem_bytes
+	.quad	n_by_bytes_mem, h_bytes_mem
 	.quad	mv_put, h_v_put
 	.quad	n_map_at, h_map_at
 	.quad	n_map_del, h_map_del

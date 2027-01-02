@@ -209,7 +209,7 @@ f/line_in(text:S,piece:S,from:I)>I{
   ^from
 }
 f/effect(t:S)>S{
-  %w~["write_file(","sys.unlink(","http_","net.","web.","proc.","sh_eval(","ffi_","pg_eval(","sql_eval("]{?str_contains(t,w){^w}}
+  %w~["write_file(","write_bytes(","sys.unlink(","http_","net.","web.","proc.","sh_eval(","ffi_","pg_eval(","sql_eval("]{?str_contains(t,w){^w}}
   ^""
 }
 f/owner(lines:L[S],i:I)>S{

@@ -5,7 +5,7 @@
 | Limit | What happens | Issue |
 |---|---|---|
 | Machines | x86_64 only, Linux and Windows. macOS waits for the runtime port | [#1123](https://github.com/tobbikz/Lyn/issues/1123) |
-| A text | A text has no byte 0. A file, a `\u0000` of json or a `str_chr(0)` with one is an error, and nothing is lost in silence | [#1126](https://github.com/tobbikz/Lyn/issues/1126) |
+| A text | A text has no byte 0. A file, a `\u0000` of json or a `str_chr(0)` with one is an error, and nothing is lost in silence. `read_bytes` and `bytes` are for what is no text | [#1126](https://github.com/tobbikz/Lyn/issues/1126) |
 | Recursion | The stack is the limit, 8 MB in most of Linux and 16 MB in Windows. There `down` below goes about 230,000 calls deep, and 15,000 with `LYN_OPT=0`. Past it the program ends with `E506: recursion limit`, which says how many calls there were. `ulimit -s` changes it (256 MB at most count). `recursion_limit(n)` sets a smaller one, `recursion_limit_get()` is 0 when there is none. A last call to itself becomes a loop, and has no limit: `down(200000,0)` printed `200000` | [#1015](https://github.com/tobbikz/Lyn/issues/1015) · [#1132](https://github.com/tobbikz/Lyn/issues/1132) |
 | Nesting | More than 20,000 things one inside of the other ends with `E324` | |
 | `@fuel` | More than 4095 calls deep ends with `E504` | |

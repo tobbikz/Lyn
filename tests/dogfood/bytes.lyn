@@ -1,0 +1,189 @@
+// expect: [Bytes[137, 80, 78, 71, 0, 10], Bytes[0, 0, 0], Bytes[104, 111, 108, 97], Bytes[]]
+// expect: [6, 137, 0, 0]
+// expect: [Bytes[80, 78, 71], Bytes[], Bytes[97, 98, 137, 80, 78, 71, 0, 10]]
+// expect: who had them still has them: 137 1
+// expect: wrong: 0 0
+// expect: [true, false, true, true, false]
+// expect: a loop: 240
+// expect: [hñ, none, none, none, none, 🙂, none, ]
+// expect: {"name":"x","data":[104,105]}
+// expect: [Bytes[122], Bytes[121]]
+// expect: by a file: 6
+// expect: a file with nothing: 0
+// expect: by the network: 300004, that say 300000, after the end: 0
+// expect: Bytes[0, 255]
+// expect: outside: E515 E515 E515 E515 E515 E515 E517 E517 E517 E517 E517 E517
+// expect: refused: E319 E320 E321 E319 E319 E319 E305 E319 E311 E340 E340
+// expect: the easy form: 4 7 1 7 | Bytes[7, 3] | Bytes[104, 105, 0, 7] | no text | [Bytes[7, 7, 3, 255]] | 21 117900036 1799
+// expect: there and back: the same
+// expect: easy, refused: its line, its line, its line
+// expect: --aot: the same
+// limit: 60
+// #585: some bytes are a value, also the 0 that ends a text: read and written in files and by the network, and with numbers in both orders. Who had
+// them before a change still has them, and outside of their size there is an error.
+m/bytes_test
+i/net
+i/proc
+i/sys
+i/task
+/// what the language said of each program: its codes, in order
+f/code(said:S)>S{
+  i:=str_find(said,": E")
+  ?i<0{^"none"}
+  ^str_slice(said,i+2,i+6)
+}
+f/run(lyn:S,args:L[S])>S/io{
+  line:=[lyn]
+  %a~args{line=push(line,a)}
+  ^get(proc.run(line,[],"",20000),1)
+}
+f/of(xs:L[I])>Bytes{^bytes(xs)}
+/// the same changes in some bytes and in a list, and each value also as it was before the last change
+f/many(rounds:I,size:I)>I{
+  wrong:=0
+  b:=bytes(size)
+  l:=[0]
+  %i~range(1,size){l=push(l,0)}
+  kept:=[b]
+  was:=[bytes(l)]
+  n:=7
+  %r~range(0,rounds){
+    n=mod(wrapping_add(wrapping_mul(n,1103515245),12345),2147483648)
+    i:=mod(n/256,size)
+    x:=bit_and(n/65536,255)
+    o:=b
+    before:=byte_at(b,i)
+    b=byte_put(b,i,x)
+    l=list_set(l,i,x)
+    ?byte_at(b,i)!=x{wrong=wrong+1}
+    ?mod(r,5)==0 and byte_at(o,i)!=before{wrong=wrong+1}
+    ?mod(r,97)==0{
+      kept=push(kept,b)
+      was=push(was,bytes(l))
+    }
+  }
+  %k~range(0,len(kept)){?get(kept,k)!=get(was,k){wrong=wrong+1}}
+  ?b!=bytes(l){wrong=wrong+1}
+  ^wrong
+}
+/// each number of 1 to 8 bytes goes in and comes out, in both orders
+f/orders()>I{
+  wrong:=0
+  %n~range(1,9){
+    top:=shl(1,n*8-1)
+    ?n==8{top=9223372036854775807}
+    %x~[0,1,2,top-1,bit_and(81985529216486895,top-1)]{
+      b:=big_put(of([9,9,9,9,9,9,9,9,9,9]),1,n,x)
+      l:=little_put(b,1,n,x)
+      ?big_at(b,1,n)!=x or little_at(l,1,n)!=x or byte_at(b,0)!=9 or byte_at(l,n+1)!=9{wrong=wrong+1}
+      %k~range(0,n){?byte_at(b,1+k)!=byte_at(l,n-k){wrong=wrong+1}}
+    }
+    ?n<8 and big_put(bytes(8),0,n,0-1)!=big_put(bytes(8),0,n,shl(1,n*8)-1){wrong=wrong+1}
+  }
+  ?big_at(big_put(bytes(8),0,8,0-5),0,8)!=0-5{wrong=wrong+1}
+  ^wrong
+}
+/// a text of these bytes, or none
+f/text(xs:L[I])>S{^or_else(text_of(bytes(xs)),"none")}
+/// an answer that is the length in 4 bytes, and what came
+f/serve(l:I)>I/io,net,ffi{
+  #net.accept(l){
+    Ok(fd)>{
+      h:=net.reader(fd,5000)
+      n:=big_at(net.read_bytes(h,4),0,4)
+      b:=net.read_bytes(h,n)
+      _a:=net.write_bytes(fd,bytes_join(big_put(bytes(4),0,4,len(b)),b))
+      _b:=net.close(fd)
+    }
+    Err(e)>{print(e)}
+  }
+  ^0
+}
+f/ask(port:I)>I/io,net,ffi{
+  #net.dial("127.0.0.1",port,5000){
+    Ok(fd)>{
+      b:=bytes(300000)
+      b=byte_put(byte_put(b,0,255),299999,7)
+      _a:=net.write_bytes(fd,bytes_join(big_put(bytes(4),0,4,len(b)),b))
+      h:=net.reader(fd,5000)
+      all:=net.rest_bytes(h)
+      print(str_join(["by the network: ",str_int(len(all)),", that say ",str_int(big_at(all,0,4)),", after the end: ",str_int(len(net.read_bytes(h,3)))],""))
+      ?bytes_cut(all,4,len(all))!=b{print("and they are others")}
+      _b:=net.close(fd)
+    }
+    Err(e)>{print(e)}
+  }
+  ^0
+}
+r/Part{name:S data:Bytes}
+f/main()>U/io,fs,net,ffi{
+  b:=of([137,80,78,71,0,10])
+  print([b,bytes(3),bytes("hola"),bytes("")])
+  print([len(b),byte_at(b,0),byte_at(b,4),len(bytes(""))])
+  print([bytes_cut(b,1,4),bytes_cut(b,6,6),bytes_join(bytes("ab"),b)])
+  a:=b
+  b=byte_put(b,0,1)
+  print(str_join(["who had them still has them: ",str_int(byte_at(a,0))," ",str_int(byte_at(b,0))],""))
+  print(str_join(["wrong: ",str_int(many(20000,1000)+many(3000,1)+many(5000,70000))," ",str_int(orders())],""))
+  print([bytes("ab")==of([97,98]),bytes("ab")==bytes("ac"),bytes(2)!=bytes(3),[bytes("a")]==[bytes("a")],Part{name:"x" data:bytes("a")}==Part{name:"x" data:bytes("b")}])
+  s:=0
+  %x~b{s=s+x}
+  print(str_join(["a loop: ",str_int(s)],""))
+  print([text([104,195,177]),text([104,0,105]),text([255]),text([195]),text([237,160,128]),text([240,159,153,130]),text([192,128]),text([])])
+  print(json_stringify(Part{name:"x" data:bytes("hi")}))
+  m:=map_set(map_new(),"k",bytes("z"))
+  print([map_at(m,"k"),get([bytes("y")],0)])
+  d:=sys.own_tmp(str_concat("bytes",str_int(sys.pid())))
+  p:=sys.join(d,"a.bin")
+  _a:=write_bytes(p,b)
+  print(str_join(["by a file: ",str_int(len(read_bytes(p)))],""))
+  ?read_bytes(p)!=b{print("and they are others")}
+  _a=write_bytes(p,bytes(0))
+  print(str_join(["a file with nothing: ",str_int(len(read_bytes(p)))],""))
+  #net.listen(0){
+    Ok(l)>{
+      port:=net.port_of(l)
+      #task.all([||serve(l),||ask(port)]){Ok(v)>{} Err(e)>{print(e)}}
+      _b:=net.close(l)
+    }
+    Err(e)>{print(e)}
+  }
+  #task.cores([||bytes([0,255])]){Ok(v)>{%x~v{print(bytes(x))}} Err(e)>{print(e)}}
+  lyn:=sys.full("/proc/self/exe")
+  f:=sys.join(d,"p.lyn")
+  out:=[]
+  %x~["byte_at(b,3)","byte_at(b,0-1)","byte_put(b,3,1)","bytes_cut(b,2,4)","bytes_cut(b,2,1)","big_at(b,1,4)","byte_put(b,0,256)","byte_put(b,0,0-1)","big_at(b,0,9)","big_put(b,0,2,65536)","bytes([1,256])","bytes(0-1)"]{
+    _a=write_file(f,str_join(["m/p\nf/main()>U/io{b:=bytes(3) print(",x,")}\n"],""))
+    ?str_contains(run(lyn,["--check",f]),"check ok")==false{out=push(out,"check")}
+    out=push(out,code(run(lyn,[f])))
+  }
+  print(str_join(["outside: ",str_join(out," ")],""))
+  out=[]
+  %x~["byte_at([1],0)","b+b","b==[0,0,0]","byte_put(b,0,\"a\")","bytes_join(b,\"a\")","byte_at(b,\"a\")","len(b.x)","bytes(1.5)","read_bytes(\"a\")"]{
+    _a=write_file(f,str_join(["m/p\nf/main()>U/io{b:=bytes(3) print(",x,")}\n"],""))
+    out=push(out,code(run(lyn,["--check",f])))
+  }
+  _a=write_file(f,"m/p\nf/main()>U/io,fs{print(write_bytes(taint(\"a\"),bytes(3)))}\n")
+  out=push(out,code(run(lyn,["--check",f])))
+  _a=write_file(f,"m/p\nf/main()>U/io,fs{#text_of(read_bytes(\"a\")){Some(t)>{print(read_file(t))} None>{}}}\n")
+  out=push(out,code(run(lyn,["--check",f])))
+  print(str_join(["refused: ",str_join(out," ")],""))
+  easy:="b = bytes([1, 2, 3, 4])\nk = b\nb[0] = 7\nb[1] += 5\nprint(len(b), b[0], k[0], b[1])\nprint(b[1..3])\nd = bytes(\"hi\") + bytes(1)\nd += b[0..1]\nprint(d)\nif text_of(d) == none { print(\"no text\") }\nxs = [b]\nxs[0][3] = 255\nprint(xs)\nfn sum(bytes x) {\n    s = 0\n    for y in x { s += y }\n    return s\n}\nprint(sum(b), big_at(b, 0, 4), little_at(b, 0, 2))\n"
+  _a=write_file(f,easy)
+  said:=run(lyn,[f])
+  print(str_join(["the easy form: ",str_join(str_split(str_trim(said),"\n")," | ")],""))
+  _a=write_file(f,run(lyn,["compact",f]))
+  _a=write_file(f,run(lyn,["easy",f]))
+  ?run(lyn,[f])==said{print("there and back: the same")}:{print("there and back: another")}
+  out=[]
+  %x~["b = [1, 2]\nprint(b[0..1])\n","b = bytes(2)\nb[0..1] = b\n","b = bytes(2)\nprint(b - b)\n"]{
+    _a=write_file(f,x)
+    ?str_contains(run(lyn,["--check",f]),"lyn: line 2, column")==true{out=push(out,"its line")}
+  }
+  print(str_join(["easy, refused: ",str_join(out,", ")],""))
+  e:=sys.join(d,"p")
+  _a=write_file(f,easy)
+  _a=run(lyn,["--aot",f,"-o",e])
+  ?run(e,[])==said{print("--aot: the same")}:{print("--aot: another")}
+  _b:=sys.remove_tree(d)
+}

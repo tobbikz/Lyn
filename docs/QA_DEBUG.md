@@ -570,7 +570,7 @@ or a place it has gets another value, so they only add to those, and what change
 `list_sort(xs, 0)` sorts by bytes and `list_sort(xs, 1)` by number; equal ones keep their order.
 `str_packed(s, i)` is the letter at byte `i` times 8, plus how many bytes it takes: divide by 8, or ask `str.letter(s, i)` of `std/str.lyn`, that is only the letter.
 
-`read_file` reads to the end, also what says no size (`/proc`, pipes). A file that is not there ends the program, compiled and with `--aot` the same way. A file with a byte 0 is no text, and ends the program with its place, with both of them: what comes after it would be lost (#1126). `sys.all` reads such a file, and `str_chr(0)` and `\u0000` in json are errors too. `read_file_soft` gives `""` when the file is not there, and `file_exists` tells that from an empty file. `sys.own_tmp("name")` is a folder for temporary files that only this user can open.
+`read_file` reads to the end, also what says no size (`/proc`, pipes). A file that is not there ends the program, compiled and with `--aot` the same way. A file with a byte 0 is no text, and ends the program with its place, with both of them: what comes after it would be lost (#1126). `read_bytes` reads such a file, and `str_chr(0)` and `\u0000` in json are errors too. `read_file_soft` gives `""` when the file is not there, and `file_exists` tells that from an empty file. `sys.own_tmp("name")` is a folder for temporary files that only this user can open.
 
 `mem_rows(job)` turns the rows of a database that are in memory into JSON in one step: see `src/host/x86_64/crypt.S`.
 

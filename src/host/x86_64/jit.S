@@ -594,6 +594,10 @@ jres:
 	je	43f
 	cmpl	$K_FF, %ecx
 	je	44f
+	cmpl	$K_BYPUT, %ecx
+	je	5f
+	cmpl	$K_BYAT, %ecx
+	jae	42f
 	cmpl	$K_SLICE, %ecx
 	jae	5f
 42:	movl	$1, %eax
@@ -750,6 +754,10 @@ jkit0:
 	.set	K_COL, 29
 	.set	K_ROW, 30
 	.set	K_ROWS, 31
+	.set	K_BYAT, 32				/* bytes.S */
+	.set	K_BYBIG, 33
+	.set	K_BYLIT, 34
+	.set	K_BYPUT, 35
 	.set	K_BIT, 0x80				/* bits and what is left of a division: from here on, by which one: 0 or 1 xor 2 and 3 shl 4 shr 5 shr0 6 mod 7 not */
 jk_names:
 	JK	K_BE, mem_be
@@ -769,6 +777,10 @@ jk_names:
 	JK	K_MGET, map_get
 	JK	K_MAT, map_at
 	JK	K_MDEL, map_del
+	JK	K_BYAT, byte_at
+	JK	K_BYBIG, big_at
+	JK	K_BYLIT, little_at
+	JK	K_BYPUT, byte_put
 	JK	K_VGET, v//get
 	JK	K_VPUT, v//put
 	JK	K_STRICT, str_contains
@@ -3445,6 +3457,10 @@ jcall:
 .Ljl_words:
 	cmpl	$K_CODE, %eax
 	je	.Ljl_num
+	cmpl	$K_BYPUT, %eax
+	je	.Ljl_byput
+	cmpl	$K_BYAT, %eax
+	jae	.Ljl_num
 	cmpl	$K_IS, %eax
 	jae	.Ljl_recs
 	cmpl	$K_VGET, %eax
@@ -3523,6 +3539,42 @@ jcall:
 	JM	0x8d, 7, W
 	movq	%r13, %rdi
 	call	jcallq
+	jmp	.Ljl_out
+.Ljl_byput:					/* byte_put(b, i, x) */
+	cmpl	$3, 40(%rbx)
+	jne	.Ljl_strict
+	movq	32(%rbx), %r14
+	movq	8(%r14), %rdi
+	call	jt
+	cmpl	$1, %eax
+	jne	.Ljl_strict
+	movq	16(%r14), %rdi
+	call	jt
+	cmpl	$1, %eax
+	jne	.Ljl_strict
+	movq	(%r14), %rdi
+	call	jraw1
+	call	jplace
+	movq	%rax, %r13
+	movl	$8, %edi
+	call	jnew
+	pushq	%rax
+	pushq	%rax
+	movq	8(%r14), %rdi
+	call	ji
+	movq	(%rsp), %rsi
+	JM	0x89, 0, W
+	movq	16(%r14), %rdi
+	call	ji
+	EM	0x48,0x89,0xc1
+	popq	%rsi
+	popq	%rsi
+	JM	0x8b, 2, W
+	movq	%r13, %rsi
+	JM	0x8d, 6, W
+	movq	%r12, %rsi
+	JM	0x8d, 7, W
+	CALLS	nat_byput
 	jmp	.Ljl_out
 .Ljl_kept:					/* what a module remembers: its first value is only worked out when nothing is there yet */
 	movq	32(%rbx), %r14
@@ -3803,6 +3855,8 @@ jinl:
 	je	.Ljk_code
 	cmpl	$K_BIT, %eax
 	jae	.Ljk_bit
+	cmpl	$K_BYAT, %eax
+	jae	.Ljk_byte
 	cmpl	$K_IS, %eax
 	jae	.Ljk_recs
 	cmpl	$K_SYM, %eax
@@ -4090,6 +4144,62 @@ je1:	movq	jp(%rip), %r11			/* the byte al */
 	shll	$4, %eax
 	addl	$16, %eax
 	call	je4
+	jmp	.Ljk_yes
+.Ljk_byte:					/* byte_at(b, i) big_at(b, i, n) little_at(b, i, n) */
+	cmpl	$K_BYPUT, %eax
+	je	.Ljk_no
+	cmpl	$0, jpure(%rip)
+	jne	jno
+	xorl	%ecx, %ecx
+	cmpl	$K_BYAT, %eax
+	setne	%cl
+	addl	$2, %ecx
+	cmpl	%ecx, 40(%rbx)
+	jne	.Ljk_no
+	movq	8(%r14), %rdi
+	call	jt
+	cmpl	$1, %eax
+	jne	.Ljk_no
+	cmpl	$K_BYAT, %r12d
+	je	1f
+	movq	16(%r14), %rdi
+	call	jt
+	cmpl	$1, %eax
+	jne	.Ljk_no
+1:	movq	(%r14), %rdi
+	call	jraw1
+	call	jplace
+	movq	%rax, %r13
+	cmpl	$K_BYAT, %r12d
+	je	2f
+	movl	$8, %edi
+	call	jnew
+	pushq	%rax
+	pushq	%rax
+	movq	8(%r14), %rdi
+	call	ji
+	movq	(%rsp), %rsi
+	JM	0x89, 0, W
+	movq	16(%r14), %rdi
+	call	ji
+	EM	0x48,0x89,0xc2
+	popq	%rsi
+	popq	%rsi
+	JM	0x8b, 6, W
+	movq	%r13, %rsi
+	JM	0x8d, 7, W
+	cmpl	$K_BYBIG, %r12d
+	jne	3f
+	CALLS	nat_bybig
+	jmp	.Ljk_yes
+3:	CALLS	nat_bylit
+	jmp	.Ljk_yes
+2:	movq	8(%r14), %rdi
+	call	ji
+	EM	0x48,0x89,0xc6
+	movq	%r13, %rsi
+	JM	0x8d, 7, W
+	CALLS	nat_byat
 	jmp	.Ljk_yes
 .Ljk_code:					/* str_packed(s, i) */
 	cmpl	$0, jpure(%rip)
@@ -6805,9 +6915,16 @@ jends:	testl	%esi, %esi
 71:	movq	120(%rbx), %rdi
 	call	jasks
 	testl	%eax, %eax
+	jne	712f
+	movq	120(%rbx), %rdi			/* one that is no list for sure may be Bytes: nat_isl has their numbers together */
+	call	jt
+	cmpl	$5, %eax
 	je	73f
-	movl	%eax, jforp(%rip)
+	movl	$1, jforp(%rip)
+	jmp	711f
+712:	movl	%eax, jforp(%rip)
 	movl	%eax, jwants(%rip)
+711:
 	movq	120(%rbx), %rdi
 	movq	%r14, %rsi
 	call	jval
@@ -10845,7 +10962,15 @@ nq_rec:						/* 48 bytes for each: its name, and the value */
 	testl	%eax, %eax
 	jne	nq_no
 	movq	16(%rdi), %rax
-2:	leaq	sp_ten(%rip), %rcx		/* a Ten: where its numbers are, and how many. Not a record that is called Ten */
+2:	leaq	sp_bytes(%rip), %rcx		/* and Bytes, what they have */
+	cmpq	%rcx, 16(%rsi)
+	jne	22f
+	cmpq	%rcx, %rax
+	jne	nq_no
+	jmp	by_same
+22:	cmpq	%rcx, %rax
+	je	nq_no
+	leaq	sp_ten(%rip), %rcx		/* a Ten: where its numbers are, and how many. Not a record that is called Ten */
 	cmpq	%rcx, 16(%rsi)
 	je	21f
 	cmpq	%rcx, %rax
@@ -12011,14 +12136,46 @@ nat_lendl:					/* to `for`: it has to be a list */
 	cmpl	$4, %eax
 	je	1f
 	cmpl	$PKI, %eax
-	jb	nat_nolist
+	jb	nat_nolist0
 1:	ret
+nat_nolist0:					/* Bytes: a list of their numbers, of the collector. Anything else is a mistake */
+	cmpl	$6, %eax
+	jne	nat_nolist
+	leaq	sp_bytes(%rip), %rcx
+	cmpq	%rcx, 16(%rdi)
+	jne	nat_nolist
+	pushq	%rbx
+	pushq	%r12
+	pushq	%r13
+	movq	%rdi, %rbx
+	movq	24(%rbx), %rdi
+	call	by_root
+	movq	%rax, %r12
+	movq	%rdx, %r13
+	leaq	8(,%rdx,8), %rdi
+	call	gc_raw
+	xorl	%ecx, %ecx
+2:	cmpq	%r13, %rcx
+	jae	3f
+	movzbl	(%r12,%rcx), %edx
+	movq	%rdx, (%rax,%rcx,8)
+	incq	%rcx
+	jmp	2b
+3:	movq	$PKI, (%rbx)
+	movq	%r13, 8(%rbx)
+	movq	$0, 16(%rbx)
+	movq	%rax, 24(%rbx)
+	movq	%r13, 32(%rbx)
+	popq	%r13
+	popq	%r12
+	popq	%rbx
+	ret
 nat_isl:					/* the same of a value that is there */
 	movl	(%rdi), %eax
 	cmpl	$4, %eax
 	je	1b
 	cmpl	$PKI, %eax
-	jb	nat_nolist
+	jb	nat_nolist0
 	cmpl	$PKF, %eax
 	jbe	1b
 	jmp	nat_unpack
@@ -12205,7 +12362,15 @@ nat_len:
 	movq	16(%rdi), %rdi
 	jmp	tlen
 1:	ret
-2:	leaq	jn_len(%rip), %rsi
+2:	cmpl	$6, %ecx
+	jne	21f
+	leaq	sp_bytes(%rip), %rax
+	cmpq	%rax, 16(%rdi)
+	jne	21f
+	movq	24(%rdi), %rax
+	movq	8(%rax), %rax
+	ret
+21:	leaq	jn_len(%rip), %rsi
 	jmp	3f
 nat_strlen:
 	leaq	jn_slen(%rip), %rsi

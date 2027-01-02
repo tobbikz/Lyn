@@ -498,13 +498,15 @@ The first `x = ...` in a function makes the variable; a later `x = ...` changes 
 | `map_at(m,"a")` | `m["a"]` |
 | `map_set(m,"a",2)` | `m["a"] = 2` |
 | `a-a/b*b` | `a % b` |
+| `byte_at(b,0)`, `b=byte_put(b,0,7)` | `b[0]`, `b[0] = 7` |
+| `bytes_cut(b,8,16)`, `bytes_join(a,b)` | `b[8..16]`, `a + b` |
 | `^str_concat("hi",name)` | `return "hi" + name` or `return "hi {name}"` |
 | `str_join([...],"")` | `"..."` with `{...}` pieces, or `+` |
 | `str_len(s)`, `str_contains(s,t)` | `len(s)`, `contains(s, t)` |
 | `str_upper`, `str_lower`, `str_split`, `str_trim`, `str_join`, `str_replace` | `upper`, `lower`, `split`, `trim`, `join`, `replace` |
 | `str_find`, `str_slice`, `str_int`, `sys.there` | the same names |
 
-Every compact name still works, so `str_contains(s, t)` and `contains(s, t)` mean the same thing. The short names above are aliases the easy form knows. `len` works on strings, lists and maps. `str_find`, `str_slice`, `str_int`, `str_float`, `str_concat` and the `sys.*` calls keep their compact names unless the table above names a short form.
+Every compact name still works, so `str_contains(s, t)` and `contains(s, t)` mean the same thing. The short names above are aliases the easy form knows. `len` works on strings, lists, maps and bytes. `str_find`, `str_slice`, `str_int`, `str_float`, `str_concat` and the `sys.*` calls keep their compact names unless the table above names a short form.
 
 `g:=|x|x+1` becomes `g = (x) => x + 1`. A block body is `(x) => { return x + 1 }`, and a nested function is `fn g(x) { return x + 1 }`. A function inside another can read variables outside it, but it cannot change them; a list or map change gives that variable a new value and other variables keep the old one.
 
@@ -515,6 +517,41 @@ For maps and options:
 - `m = map_del(m, "a")` takes the key out. Another variable that had that map keeps it.
 - `none` is `None`. Where an `Option` is expected, a plain value becomes `Some(value)`. Inside `if u != none { ... }`, `u` is the value it holds.
 - `try f()` runs `f()` and gives its value when it is `Ok`; when it is `Err`, it returns that error from the current function.
+
+`bytes` is the type `Bytes` ([SYNTAX.md](SYNTAX.md#bytes)): any bytes, also those that are 0.
+
+```easy
+b = bytes([1, 2, 3, 4])
+old = b
+b[0] = 7
+print(len(b), b[0], old[0])
+print(b[1..3])
+print(big_at(b, 0, 2), little_at(b, 0, 2))
+d = bytes("hi") + bytes(1)
+print(d, text_of(d) == none)
+```
+
+```lyn
+m/some_bytes
+f/main()>U/io{
+  b:=bytes([1,2,3,4])
+  old:=b
+  b=byte_put(b,0,7)
+  print(str_join([str_int(len(b)),str_int(byte_at(b,0)),str_int(byte_at(old,0))]," "))
+  print(bytes_cut(b,1,3))
+  print(str_join([str_int(big_at(b,0,2)),str_int(little_at(b,0,2))]," "))
+  d:=bytes_join(bytes("hi"),bytes(1))
+  print(str_join([json_stringify(d),json_stringify(text_of(d)==None)]," "))
+}
+```
+```text
+4 7 1
+Bytes[2, 3]
+1794 519
+[104,105,0] true
+```
+
+`b[8..16]` is only for bytes: a part of a list is `list_slice(xs, a, b)`, and one of a text `str_slice(s, a, b)`.
 
 Watch out for text: `print("total", n)` prints one space between the pieces, while compact `str_join(["total",str_int(n)],"")` puts no space. Use `print("total{n}")` or `print("total" + n)` when you need no space. In a text, write `\{` for a literal brace, and `{expr}` for an inserted value. JSON is easier between `"""` and `"""`.
 

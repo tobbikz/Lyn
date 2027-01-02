@@ -18,6 +18,7 @@ src/front/x86_64/words.S
 src/front/x86_64/syntax.S
 src/front/x86_64/defer.S
 src/host/x86_64/agent.S
+src/host/x86_64/bytes.S
 src/host/x86_64/crypt.S
 src/host/x86_64/debug.S
 src/host/x86_64/ffi.S

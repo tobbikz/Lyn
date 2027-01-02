@@ -1,0 +1,25 @@
+module bytes
+
+// Bytes are for what is no text: a picture, a packed file, a protocol.
+// A message with its length before it, in 4 bytes.
+fn packed(text) {
+    body = bytes(text)
+    return big_put(bytes(4), 0, 4, len(body)) + body
+}
+
+fn main() {
+    m = packed("hello") + packed("añ")
+    print(m)
+    at = 0
+    while at < len(m) {
+        n = big_at(m, at, 4)
+        body = m[at + 4..at + 4 + n]
+        t = text_of(body)
+        if t != none { print(n, t) }
+        at += 4 + n
+    }
+    // who had the bytes before a change still has them
+    old = m
+    m[3] = 255
+    print(old[3], m[3])
+}

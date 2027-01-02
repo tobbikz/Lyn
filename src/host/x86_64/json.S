@@ -154,7 +154,37 @@ json_val:
 	movl	$']', %edi
 	call	.Ljv_ch
 	jmp	.Ljv_ret
+.Ljv_by:					/* Bytes: a list of numbers */
+	movq	24(%rbx), %rdi
+	call	by_root
+	movq	%rax, %rbx
+	movq	%rdx, %r14
+	movl	$'[', %edi
+	call	.Ljv_ch
+	xorl	%r13d, %r13d
+1:	cmpq	%r14, %r13
+	jge	2f
+	call	.Ljv_sep
+	movzbl	(%rbx,%r13), %edx
+	movq	%r12, %rdi
+	leaq	jv_u(%rip), %rsi
+	xorl	%eax, %eax
+	call	fprintf@PLT
+	incq	%r13
+	jmp	1b
+2:	movl	$']', %edi
+	call	.Ljv_ch
+	popq	%r14
+	popq	%r14
+	jmp	.Ljv_ret
 .Ljv_rec:
+	leaq	sp_bytes(%rip), %rax
+	cmpq	%rax, 16(%rbx)
+	jne	1f
+	pushq	%r14
+	pushq	%r14
+	jmp	.Ljv_by
+1:
 	leaq	sp_ten(%rip), %rax
 	cmpq	%rax, 16(%rbx)
 	je	.Ljv_ten
@@ -803,6 +833,7 @@ json_deep:
 	.section	.rodata
 n_jstring: .string "json_stringify"
 n_jparse: .string "json_parse"
+jv_u:	.string	"%d"
 j_toodeep: .string "E324: %s: there is too much inside of something else: the limit is 20000"
 	.text
 
