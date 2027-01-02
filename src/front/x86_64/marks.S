@@ -7325,6 +7325,7 @@ mk_asn: .string "(value:type)"
 mk_case: .string "the case of an enum"
 mk_idle: .string "str_trim", "str_upper", "str_lower", "json_stringify", "json_parse", "json_read", "to_float", "to_int", "str_chr", "F_of", "str_format", "str_slice", "txt_slice", "str_split", "txt_list"
 	.string	"str_packed", "str_hex", "get", "get_or", "push", "list_set", "list_slice", "list_rev", "list_sort", "list_map", "list_sum", "map_new", "map_set", "map_get", "map_at", "map_del", "keys"
+	.string	"bytes", "byte_at", "byte_put", "bytes_cut", "bytes_join", "big_at", "little_at", "big_put", "little_put", "text_of", "bytes_mem"
 	.string	"len", "str_len", "str_find", "str_count", "taint", "infer", "assume", "now_ms", "range", "args", "env_get", "abs", "name_id", "name_of", ""
 mk_said: .string "the head of the function says so"
 mk_bad:	.string	"E340: `%s` takes %s, and here it gets %s: a function that looks at it first, and whose head says >V[S,%s], can let it in"
@@ -7361,16 +7362,17 @@ mk_names:
 	MK	c-, io_copy, io_cmp, io_sort, io_count, io_lines, io_last, io_uniq, io_number, io_grep, label_flows, label_ok, provenance_ok, h, x, y, z, s, t
 	MK	c-, clock_tick, clock_now, happens_before, qalloc, cx, cz, rx, ry, rz, swap, measure, measure_shots, sample_bernoulli, sample_uniform, recursion_limit, gc_sweep
 	MK	c-, dict_set, dedup_put, world_has_stash, txt_len, sleep_ms
-	MK	cp, write_file, px_load
+	MK	cp, write_file, write_bytes, px_load
 	MK	cP, px_save, io_walk
 	MK	|h, html_write, css_write
 	MK	cg, ffi_lib
-	MK	j-, str_concat, str_join, print, join3
+	MK	j-, bytes_join, str_concat, str_join, print, join3
 	MK	u-, str_trim, str_upper, str_lower, json_stringify, to_float, to_int, str_chr, F_of, str_format, abs, clamp, fma, pow, sqrt
+	MK	u-, bytes, byte_put, big_put, little_put, bytes_mem
 	MK	u-, bit_or, bit_xor, bit_and, bit_not, shl, shr, shr0, mod
 	MK	u-, sin, cos, tan, asin, acos, atan, atan2, exp, ln, floor, ceil, epi_unwrap, epi_tag, verify_gate, verified, list_sum, provenance, label, label_unwrap, label_of
 	MK	u-, provenance_wire, provenance_hash, provenance_extend, provenance_parse, intent_k, scar_share, wrapping_add, wrapping_sub, wrapping_mul, canon_eq, wire_out
-	MK	v-, str_slice, txt_slice
+	MK	v-, str_slice, txt_slice, bytes_cut, byte_at, big_at, little_at, text_of
 	MK	y-, json_parse, json_read, str_packed, str_hex
 	MK	a-, str_split, txt_list
 	MK	r-, str_replace
@@ -7391,12 +7393,12 @@ mk_names:
 	MK	i-, ffi_call, ffi_int, ffi_callf
 	MK	t-, ffi_str
 	MK	dp, list_dir
-	MK	sp, read_file, read_file_soft
+	MK	sp, read_file, read_file_soft, read_bytes
 	MK	sx, sh_eval, js_eval, py_call, c_eval, asm_eval, lua_eval, perl_eval, deno_eval, browser_eval
 	MK	su, http_get
 	MK	sq, sql_eval, pg_eval, sql_ask, pg_ask
 	MK	sG, proc_run
-	MK	s-, taint, foreign, boundary_admit
+	MK	s-, mem_bytes, taint, foreign, boundary_admit
 	MK	b-, assume, infer, infer_p, measure_inferred
 	.byte	0
 mk_namec:

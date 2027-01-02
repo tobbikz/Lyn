@@ -1282,10 +1282,36 @@ surf_out:
 	jmp	.Lpr_text
 4:	testq	%rdi, %rdi			/* what it is */
 	je	5f
-	leaq	sp_ten(%rip), %rcx
+	leaq	sp_bytes(%rip), %rcx
+	cmpq	%rcx, %rdi
+	jne	42f
+	call	surf_puts
+	movl	$'[', %edi
+	call	al_putchar
+	movq	24(%rbx), %rdi
+	call	by_root
+	movq	%rax, %r12
+	movq	%rdx, %r13
+	xorl	%ebx, %ebx
+43:	cmpq	%r13, %rbx
+	jge	45f
+	testq	%rbx, %rbx
+	je	44f
+	leaq	.Lsurf_comma(%rip), %rdi
+	call	surf_puts
+44:	movzbl	(%r12,%rbx), %esi
+	leaq	.Lsurf_lld(%rip), %rdi
+	xorl	%eax, %eax
+	call	al_printf
+	incq	%rbx
+	jmp	43b
+45:	movl	$']', %edi
+	call	al_putchar
+	jmp	.Lpr_out
+42:	leaq	sp_ten(%rip), %rcx
 	cmpq	%rcx, %rdi
 	jne	41f
-	cmpl	$6, %eax
+	cmpl	$6, (%rbx)
 	jne	41f
 	call	surf_puts
 	movl	$'[', %edi			/* a Ten: its numbers are one after another */
@@ -2068,12 +2094,22 @@ surf_host_call:
 	je	.Lh_ll
 	cmpl	$2, %eax
 	je	.Lh_ls
+	cmpl	$6, %eax
+	jne	1f
+	leaq	sp_bytes(%rip), %rax
+	cmpq	%rax, 16(%rsp)
+	jne	1f
+	movq	24(%rsp), %rax
+	movl	8(%rax), %edi
+	addq	$48, %rsp
+	jmp	.Lh_by
+1:
 	addq	$48, %rsp
 	jmp	.Lh_miss
 .Lh_ll:
 	movl	32(%rsp), %edi
 	addq	$48, %rsp
-	movl	$1, (%r15)
+.Lh_by:	movl	$1, (%r15)
 	movslq	%edi, %rdi
 	movq	%rdi, 8(%r15)
 	movq	$0, 16(%r15)
@@ -3742,7 +3778,7 @@ rev_tape_n:
  * A kind: 0 no value seen yet   1 nobody knows   2 I  3 S  4 B  5 F  6 I and F, only for what is in a list like [1,x]   the others are places of rk_kinds, 16 bytes each, and equal ones are
  * the same place: what it is (1 one of those, 2 list, 3 map, 4 record, 5 enum, 6 a function, 7 Option, 8 Result), of what (the kind of what it has, or its number), the
  * same for the values of a map and for the Err of a Result, and how deep it is. 10 is a function whose types are known (#1253): a kind of 9 with what it gives and then
- * what it takes, and how many it takes; -1 is Fn alone, of nobody knows what. 11 is what a function that says >U gives
+ * what it takes, and how many it takes; -1 is Fn alone, of nobody knows what. 11 is what a function that says >U gives, 12 is Bytes
  * What the program declares is kept while it is read, beside recs and fns, that others know by their size:
  *	rk_d	each parameter of a function and each field of a record: its type
  *	rk_fn	each function: where its parameters start in rk_d; the type of what it gives
@@ -6843,6 +6879,15 @@ rk_kind:
 	cmpl	$1, %eax
 	jne	8f
 	call	rk_kind_or
+	cmpl	$1, %eax
+	jne	8f
+	movq	(%rbx), %rdi
+	leaq	sp_bytes(%rip), %rsi
+	call	qcmp
+	testl	%eax, %eax
+	movl	$1, %eax
+	jne	8f
+	call	rk_bytes
 	jmp	8f
 7:	movl	%eax, %r13d			/* Box[I]: what is said there of its T */
 	movl	%eax, %edi
@@ -6894,6 +6939,13 @@ rk_kind:
 	movl	%r13d, %edx
 	call	rk_fnk
 	jmp	8b
+/* Bytes > eax its kind */
+rk_bytes:
+	movl	$12, %edi
+	xorl	%esi, %esi
+	xorl	%edx, %edx
+	jmp	rk_mk
+
 /* what a function gives, the type rdi of the module rsi > eax its kind, a kind of 11 for U */
 rk_kindu:
 	testq	%rdi, %rdi
@@ -7968,7 +8020,10 @@ rk_builtin:
 	cmpl	$10, %ecx
 	jne	31f
 	movl	$6, %ecx
-31:	addl	$4, %ecx			/* 6 a list  7 a map  8 a record  9 an enum */
+31:	cmpl	$12, %ecx			/* Bytes: in the place of 9, that no value is */
+	jne	36f
+	movl	$9, %ecx
+36:	addl	$4, %ecx			/* 6 a list  7 a map  8 a record  9 an enum */
 	leaq	rk_letc(%rip), %rsi
 4:	movzbl	(%rsi), %eax
 	testl	%eax, %eax
@@ -9053,7 +9108,12 @@ rk_word1:					/* no name starts after rdx */
 	movq	%rax, %r12
 	movl	$']', %eax
 	jmp	11b
-20:	movl	$'U', %eax			/* what it gives when it gives nothing */
+20:	leaq	sp_bytes(%rip), %rsi
+	cmpl	$12, %ecx
+	movl	$48, %ecx
+	je	6f
+	movl	(%rax), %ecx
+	movl	$'U', %eax			/* what it gives when it gives nothing */
 	cmpl	$10, %ecx
 	jne	11b
 	movq	rk_kinds(%rip), %rax
@@ -11095,6 +11155,10 @@ rk_e:
 	je	49f
 	cmpl	$'V', %r13d
 	je	40f
+	cmpl	$'X', %r13d
+	je	481f
+	cmpl	$'T', %r13d
+	je	482f
 	cmpl	$'q', %r13d
 	je	46f
 	cmpl	$'o', %r13d
@@ -11163,6 +11227,11 @@ rk_e:
 	jmp	.Lrk_out
 40:	movl	4(%rsp), %ebp			/* v//get(n,first): what first is (values.S) */
 	jmp	.Lrk_out
+481:	call	rk_bytes
+	movl	%eax, %ebp
+	jmp	.Lrk_out
+482:	movl	$3, %esi			/* text_of(b): Some of a text */
+	jmp	452f
 48:	movl	%ebp, %edi			/* map_at(m,k): what the map has */
 	call	rk_at_kind
 	movl	$1, %ebp
@@ -11672,11 +11741,17 @@ rk_round:
 	movq	(%rsp), %rdi
 	cmpl	$2, (%rax)
 	je	1f
+	movl	(%rax), %ecx
+	movl	$2, %eax			/* Bytes: each one is an I */
+	cmpl	$12, %ecx
+	je	2f
 	xorl	%esi, %esi
 	leaq	rk_noround(%rip), %rdx
 	call	rk_nothere
 1:	popq	%rdi
 	jmp	rk_elem
+2:	popq	%rdi
+	ret
 
 /* it has a mistake: nobody knows what its variables have, from here on */
 rk_unknown:
@@ -13417,12 +13492,12 @@ rk_how:	.string	": an I is not an F, only a number that is written there is: 1.0
 	.globl	rk_apart
 rk_takes_no: .string "E319: `%s` takes %s as argument %d, and here it gets %s"
 gor_nm:	.string	"get_or"
-rk_lets:	.byte	'i', 1<<2, 'j', 1<<2|1<<4, 'n', 1<<2|1<<5, 's', 1<<3, 'f', 1<<5, 'v', 1<<3, 'l', 0, 'm', 0, 'd', 0, 'r', 0, 'c', 1<<3, 0
-rk_letc:	.byte	'l', 1<<0, 'm', 1<<1|1<<2, 'd', 1<<1, 'r', 1<<2, 'v', 1<<0|1<<1, 'c', 1<<4, 0	/* a list, a map, a record, a closure of one value */
-rk_letn: .string "iI", "jI or B", "nI or F", "sS", "fF", "lL", "mM or a record", "dM", "ra record", "vS, L or M", "cFn"
+rk_lets:	.byte	'i', 1<<2, 'j', 1<<2|1<<4, 'n', 1<<2|1<<5, 's', 1<<3, 'f', 1<<5, 'v', 1<<3, 'l', 0, 'm', 0, 'd', 0, 'r', 0, 'c', 1<<3, 'x', 0, 'y', 1<<2|1<<3, 0
+rk_letc:	.byte	'l', 1<<0, 'm', 1<<1|1<<2, 'd', 1<<1, 'r', 1<<2, 'v', 1<<0|1<<1|1<<7, 'c', 1<<4, 'x', 1<<7, 'y', 1<<0|1<<7, 0	/* a list, a map, a record, a closure of one value, Bytes */
+rk_letn: .string "iI", "jI or B", "nI or F", "sS", "fF", "lL", "mM or a record", "dM", "ra record", "vS, L, M or Bytes", "cFn", "xBytes", "yI, S, L or Bytes"
 	.byte	0
 rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F  s S  f F  l a list  m a map or a record
-						 * r a record  v S, L or M  c a function of one value, or its name in a text  . anything; then who takes that. One that is not here takes what its own code says */
+						 * r a record  v S, L, M or Bytes  x Bytes  y what bytes() takes  c a function of one value, or its name in a text  . anything; then who takes that. One that is not here takes what its own code says */
 	.string	".i"
 	.irp	n, boundary_admit, prune_put
 	.string	"\n"
@@ -13493,7 +13568,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.irp	n, happens_before, io_copy, io_grep, io_last, io_lines, io_uniq, mem_msgpack, mem_words
 	.string	"\n"
 	.endr
-	.irp	n, ns_and, ol_new, oracle_add, px_copy, px_new, px_scale, px_sync, random_int
+	.irp	n, mem_bytes, ns_and, ol_new, oracle_add, px_copy, px_new, px_scale, px_sync, random_int
 	.string	"\n"
 	.endr
 	.irp	n, bit_or, bit_xor, bit_and, shl, shr, shr0, mod
@@ -13578,6 +13653,41 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.byte	0
 	.string	"l"
 	.irp	n, list_rev, list_sum, tensor
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"x"
+	.irp	n, text_of, bytes_mem
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"xi"
+	.irp	n, byte_at
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"xii"
+	.irp	n, byte_put, bytes_cut, big_at, little_at
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"xiii"
+	.irp	n, big_put, little_put
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"xx"
+	.irp	n, bytes_join
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"y"
+	.irp	n, bytes
+	.string	"\n"
+	.endr
+	.byte	0
+	.string	"sx"
+	.irp	n, write_bytes
 	.string	"\n"
 	.endr
 	.byte	0
@@ -13681,7 +13791,7 @@ rk_sigs:					/* what the functions of the language take: i I  j I or B  n I or F
 	.irp	n, merge_minds_get, merge_minds_has, merge_world, metabolic_set, name_id, paradox_has, pg_eval, proptest_count
 	.string	"\n"
 	.endr
-	.irp	n, provenance_parse, px_load, qpu_submit, quantum_coupling, quantum_qasm_ingest, quantum_tenant_enter, read_file, read_file_soft
+	.irp	n, provenance_parse, px_load, qpu_submit, quantum_coupling, quantum_qasm_ingest, quantum_tenant_enter, read_file, read_file_soft, read_bytes
 	.string	"\n"
 	.endr
 	.irp	n, reflex_arm, regret_push, rep_calibration, rep_has, rep_score, replay_push, resonate_get, sandbox_grant
@@ -13872,7 +13982,7 @@ rk_all_ty: .string ": there are I, S, B, F, U, L[..], M[..], Fn, Json, and the r
 rk_empty: .byte	0
 rk_value: .string "(e:T)"
 rk_lang:					/* the types of the language: first the ones that are said when another one is like them. */
-	.irp	n, I, S, B, F, U, L, M, Fn, Json, Q, V, Inf, Tn, Ten, Result, Option
+	.irp	n, I, S, B, F, U, L, M, Bytes, Fn, Json, Q, V, Inf, Tn, Ten, Result, Option
 	.string	"\n"
 	.endr
 rk_ours:					/* what the language itself makes with a name */
@@ -13939,7 +14049,10 @@ rk_known:					/* 2 to 5 its kind, S and I a list of them, l the same list, c and
 	.irp	n, 3speak_k_ok, 3speak_k_ping, 3speak_k_pong, 3speak_k_r_sum, 3speak_k_step, 3speak_k_sum, 3speak_r_I, 3speak_r_S, 3speak_r_U, 3sql_ask, 3sql_eval, 3str_float, 3str_format, 3wire_inbox_last
 	.string	"\n"
 	.endr
-	.irp	n, 3wire_inbox_put, 3wire_out, 3write_file
+	.irp	n, 3wire_inbox_put, 3wire_out, 3write_file, 3write_bytes, 2byte_at, 2big_at, 2little_at, 2bytes_mem
+	.string	"\n"
+	.endr
+	.irp	n, Xbytes, Xbyte_put, Xbytes_cut, Xbytes_join, Xbig_put, Xlittle_put, Xread_bytes, Xmem_bytes, Ttext_of
 	.string	"\n"
 	.endr
 	.irp	n, 4assert, 4calcify_ready, 4canon_eq, 4checkpoint_has, 4constitution_has, 4constitution_ok, 4dedup_has, 4dict_has, 4dream_ok, 4forget_has, 4future_has, 4hallucinate_ok, 4happens_before, 4intent_ok

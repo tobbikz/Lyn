@@ -1,4 +1,4 @@
-// expect: 94 45 64 111
+// expect: 103 45 64 111
 // expect: str_len(s:S)>I
 // expect: true
 // expect: 0

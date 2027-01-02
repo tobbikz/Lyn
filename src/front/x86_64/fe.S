@@ -1078,6 +1078,7 @@ fopen_text:				/* fopen, but a folder is a miss: its size is not one */
 	ret
 	.size	fopen_text, .-fopen_text
 
+	.globl	fread_raw, fopen_text
 	.type	fread_raw, @function
 fread_raw:				/* FILE* > rax its text, of fe_malloc, with a zero after it, rdx how long: to the end, for /proc and pipes say no size */
 	pushq	%rbx
@@ -9615,7 +9616,7 @@ kit_core:
 	leaq	.LC_nul(%rip), %rdi
 	xorl	%eax, %eax
 	call	die
-.LC_nul: .string "E_FS: %s has a byte 0 at %lld: a text ends there, and the rest would be lost. sys.all reads such a file"
+.LC_nul: .string "E_FS: %s has a byte 0 at %lld: a text ends there, and the rest would be lost. read_bytes reads such a file"
 .L1621:
 	movl	$2, %edi
 	movl	$73, %r15d

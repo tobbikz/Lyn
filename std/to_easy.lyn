@@ -347,8 +347,8 @@ f/type(p:P)>S/io,ffi{
 }
 f/long(s:S)>S{
   i:=0
-  comp:=["I","F","S","B","U","L","M","Fn","Json","Ten","V","Inf","Tn"]
-  easy:=["int","float","string","bool","void","list","map","func","json","tensor","Verified","Inferred","Tainted"]
+  comp:=["I","F","S","B","U","L","M","Fn","Json","Ten","Bytes","V","Inf","Tn"]
+  easy:=["int","float","string","bool","void","list","map","func","json","tensor","bytes","Verified","Inferred","Tainted"]
   @i<len(comp){
     ?get(comp,i)==s{^get(easy,i)}
     i=i+1
@@ -428,6 +428,7 @@ f/joins(p:P,n:N)>I/io,ffi{
     b:=get(n.a,2)
     ?flat(a)==false and flat(b)==false and empty(a)==false and empty(b)==false and (texty(p,a)==true or texty(p,b)==true){^5}
   }
+  ?s=="bytes_join" and len(n.a)==3 and map_or(p.mine,s,0)==0{?bytesy(get(n.a,1))==true or bytesy(get(n.a,2))==true{^5}}
   ?s=="str_join" and len(n.a)==3{
     xs:=get(n.a,1)
     end:=get(n.a,2)
@@ -449,6 +450,11 @@ f/joins(p:P,n:N)>I/io,ffi{
     ?any==true{^9}
   }
   ^0
+}
+/// and that it is bytes?
+f/bytesy(n:N)>B{
+  s:=callee(n)
+  ^s=="bytes" or s=="byte_put" or s=="bytes_cut" or s=="bytes_join" or s=="big_put" or s=="little_put" or s=="read_bytes" or s=="mem_bytes"
 }
 /// is it seen here that it is a text? Only then a + b says the same as str_concat(a,b)
 f/texty(p:P,n:N)>B{
@@ -563,7 +569,8 @@ f/ex(p:P,n0:N)>S/io,ffi{
     }
     s:=callee(n)
     a:=args_of(p,n.a,1)
-    ?(s=="get" or s=="map_at") and len(n.a)==3 and map_or(p.mine,s,0)==0{^str_join([side(p,get(n.a,1),90),"[",ex(p,get(n.a,2)),"]"],"")}
+    ?s=="bytes_cut" and len(n.a)==4 and map_or(p.mine,s,0)==0{^str_join([side(p,get(n.a,1),90),"[",ex(p,get(n.a,2)),"..",ex(p,get(n.a,3)),"]"],"")}
+    ?(s=="get" or s=="map_at" or s=="byte_at") and len(n.a)==3 and map_or(p.mine,s,0)==0{^str_join([side(p,get(n.a,1),90),"[",ex(p,get(n.a,2)),"]"],"")}
     ?s=="range"{^str_join(["range(",a,")"],"")}
     %x~["upper","lower","split","trim","join","replace","contains"]{
       ?s==str_concat("str_",x) and map_or(p.mine,x,0)==0{s=x}
@@ -718,7 +725,7 @@ f/set_of(p:P,n:N)>S/io,ffi{
     ?is_name(a,n.s)==true{^str_join([v," ",x.s,"= ",ex(p,get(x.a,1))],"")}
   }
   s:=callee(x)
-  ?s=="str_concat" and joins(p,x)==5{
+  ?(s=="str_concat" or s=="bytes_join") and joins(p,x)==5{
     a:=get(x.a,1)
     ?is_name(a,n.s)==true{^str_join([v," += ",ex(p,get(x.a,2))],"")}
   }
@@ -731,7 +738,7 @@ f/set_of(p:P,n:N)>S/io,ffi{
     }
     ?is_name(y,n.s)==true{^str_join([v," += [",str_join(list_rev(items),", "),"]"],"")}
   }
-  ?(s=="map_set" or s=="list_set") and len(x.a)==4{
+  ?(s=="map_set" or s=="list_set" or s=="byte_put" and map_or(p.mine,s,0)==0) and len(x.a)==4{
     a:=get(x.a,1)
     ?is_name(a,n.s)==true{^str_join([v,"[",ex(p,get(x.a,2)),"] = ",ex(p,get(x.a,3))],"")}
   }

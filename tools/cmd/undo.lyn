@@ -105,7 +105,7 @@ f/prog_lyn(p:S)>B{
 }
 f/outside(text:S)>L[S]{
   out:=[]
-  away:=["write_file","sys.unlink","sys.rename","sys.create","sys.mkdir","http_get","proc.run","sh_eval","sql_eval"]
+  away:=["write_file","write_bytes","sys.unlink","sys.rename","sys.create","sys.mkdir","http_get","proc.run","sh_eval","sql_eval"]
   %c~away{
     ?str_contains(text,str_concat(c,"(")){out=push(out,c)}
   }
@@ -118,7 +118,7 @@ f/plan(file:S)>U/io,fs{
   text:=read_file(as_path(file))
   fns:=source.functions(text)
   kept:=["undo.write","undo.erase","undo.rename","undo.mkdir","undo.step"]
-  no_keep:=["write_file","sys.unlink","sys.rename","sys.create","sys.mkdir","fs.write","fs.remove"]
+  no_keep:=["write_file","write_bytes","sys.unlink","sys.rename","sys.create","sys.mkdir","fs.write","fs.remove"]
   away:=["http_get","web.fetch","web.save","net.send","net.say","net.dial","proc.run","proc.run_quiet","proc.run_here","sh_eval","sql_eval","pg_eval","ai.ask"]
   n:=0
   without:=0

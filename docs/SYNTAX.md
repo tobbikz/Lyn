@@ -27,6 +27,7 @@ Every form of Lyn with one tested example. `tests/dogfood/syntax_reference.lyn` 
 | JSON | `json_read(text,Note)` | `Result[Note,S]`: a value of that type, or what is wrong and where ([JSON.md](JSON.md)). |
 | closure | `\|x\|x+1` · `\|a,b\|{…}` | A value; call it as `g(value)`. Its type is `Fn(I,S)>B`: what it takes, and what it gives ([below](#what-a-function-takes-and-gives-fnib)). |
 | List / Map / Tensor | `L[I]` · `M[S,I]` · `Ten[F]` | `[1,2,3]`, `get(xs, i)`, `get_or(xs, i, other)`, `map_new()`/`map_set`/`map_at`/`map_get`/`map_or`/`map_del`/`keys`, `tensor([...])`/`tensor_get`. `get_or(xs, i, other)` gives `other` when `i` is not in the list. `map_set` gives a map; the map that was passed in stays as it was. `keys(m)` walks the names. |
+| Bytes | `Bytes` | `bytes(16)`, `bytes("hi")`, `bytes([1,2])`, `byte_at(b,i)`, `byte_put(b,i,x)`, `bytes_cut(b,from,to)`, `bytes_join(a,b)`, `len(b)` ([below](#bytes)). |
 | Epistemic | `V[T]` · `Inf[T]` · `Tn[T]` | Verified, Inferred, Tainted. A verifier returns `V[S,use]` (`use` is `path`, `sql`, `shell`, `program`, `html` or `url`). |
 | module value | `v/name:I=0` | It stays from one call to the next. Only its module uses it, with `/state` ([below](#what-a-module-remembers-v)). |
 | debug print | `dbg(x)` | Writes the file, the line, the expression and the value to standard error, and gives `x`. Needs `/io`. |
@@ -607,6 +608,54 @@ f/main()>U/io{
 [Ana, b, 2]
 [true, true, 0]
 ```
+
+## Bytes
+
+A text ends at its first byte 0. `Bytes` is as many bytes as it says, and any of them may be 0: a picture, a packed file, what a protocol sends.
+
+```lyn
+m/picture
+f/main()>U/io{
+  b:=bytes([137,80,78,71,0,0,2,128])
+  old:=b
+  b=byte_put(b,0,7)
+  print([len(b),byte_at(b,0),byte_at(old,0)])
+  print([big_at(b,4,4),little_at(b,4,4)])
+  print(bytes_cut(b,1,4))
+  print(text_of(bytes_cut(b,1,4)))
+  print(text_of(b))
+  s:=0
+  %x~bytes_join(bytes("AB"),bytes(2)){s=s+x}
+  print(s)
+}
+```
+```text
+[8, 7, 137]
+[640, 2147614720]
+Bytes[80, 78, 71]
+Some(PNG)
+None
+131
+```
+
+| Call | What it gives |
+|---|---|
+| `bytes(x)` | `x` bytes that are 0 when `x` is a number, or the bytes of a text, or those that a list of numbers says |
+| `byte_at(b,i)` | the byte at `i`, a number from 0 to 255 |
+| `byte_put(b,i,x)` | the same bytes with `x` at `i` |
+| `bytes_cut(b,from,to)` | the bytes from `from` up to `to`, without that one |
+| `bytes_join(a,b)` | those of `a` and then those of `b` |
+| `big_at(b,i,n)` `little_at(b,i,n)` | the number of `n` bytes (1 to 8) at `i`, with its largest part first, or its smallest |
+| `big_put(b,i,n,x)` `little_put(b,i,n,x)` | the same bytes with the number `x` in those `n` |
+| `text_of(b)` | `Some(text)`, or `None` when a byte is 0 or they are not UTF-8 |
+| `read_bytes(path)` `write_bytes(path,b)` | the whole file (`/fs`) |
+| `net.read_bytes(h,n)` `net.write_bytes(fd,b)` | the same by the network ([NETWORK.md](NETWORK.md)) |
+
+- A place that is not there is `E515`, and a number that does not fit is `E517`. Nothing outside of the bytes is read or written.
+- It is a value, as a list is: who had `b` before a change still has the same bytes. `b=byte_put(b,i,x)` does not copy the others.
+- `big_at` of 1 to 7 bytes is never less than 0. With 8 bytes it is the `I` with those bits.
+- `==` compares what two of them have. `%x~b{…}` goes over the numbers. `json_stringify(b)` writes a list of numbers.
+- What `read_bytes` and `net.read_bytes` give comes from outside, and so does all that is made of it ([MARKS.md](MARKS.md)).
 
 ## Epistemic types: `V`, `Inf` and `Tn`
 

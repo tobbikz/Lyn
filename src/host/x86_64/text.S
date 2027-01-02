@@ -1512,6 +1512,20 @@ tx_tab:
 	TX	sql_ask, 2, 40
 	TX	pg_ask, 2, 40
 	TX	map_or, 0, 0
+	TX	bytes, 0, 0
+	TX	byte_at, 1, 0
+	TX	byte_put, 0, 0
+	TX	bytes_cut, 0, 0
+	TX	bytes_join, 0, 0
+	TX	big_at, 1, 0
+	TX	little_at, 1, 0
+	TX	big_put, 0, 0
+	TX	little_put, 0, 0
+	TX	text_of, 0, 0
+	TX	read_bytes, 0, 41
+	TX	write_bytes, 2, 41
+	TX	mem_bytes, 0, 0
+	TX	bytes_mem, 1, 0
 	TX	map_at, 0, 0
 	TX	map_del, 0, 0
 	TX	keys, 5, 0

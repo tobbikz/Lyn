@@ -282,7 +282,7 @@ f/unverified(path:S)>L[S]/io,fs{
 }
 f/born(text:S,fns:L[S],lines:L[S])>L[S]{
   out:=[]
-  from:=["infer","assume","infer_p","read_file","list_dir","http_get","sh_eval","proc_run","sql_eval","sql_ask","pg_eval","pg_ask","html_eval","proc.run","web.fetch","csv.read","ai.ask","net.line","net.text"]
+  from:=["infer","assume","infer_p","read_file","read_bytes","list_dir","http_get","sh_eval","proc_run","sql_eval","sql_ask","pg_eval","pg_ask","html_eval","proc.run","web.fetch","csv.read","ai.ask","net.line","net.text"]
   %f~fns{
     ps:=source.fn_params(f)
     ts:=source.fn_types(f)
