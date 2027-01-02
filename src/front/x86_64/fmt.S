@@ -605,13 +605,12 @@ fmt_file:
 	movq	%rbx, %rdi			/* who cannot be read says so here, and nothing was written */
 	movl	$1, fm_only(%rip)
 	call	load_pipeline
-	movq	%r12, %rdi			/* a file in the easy form (docs/EASY.md) stays as its author wrote it */
+	movq	%r12, %rdi			/* a file in the easy form (docs/EASY.md) is of tools/cmd/easy.lyn */
 	call	easy_is
 	testl	%eax, %eax
 	je	1f
-	movq	%r12, fm_out(%rip)
-	movq	%r13, fm_n(%rip)
-	jmp	5f
+	movq	%rbx, %rdi
+	jmp	fmt_easy_exec
 1:	movq	%r12, %rdi
 	movq	%r13, %rsi
 	call	fm_text

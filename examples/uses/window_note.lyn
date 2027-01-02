@@ -59,6 +59,8 @@ fn main() {
     if len(a) > 0 { exit(window(a[0])) }
     folder = sys.own_tmp("lyn_notes")
     // taint marks them as what comes from outside; a window does it by itself
-    for typed in ["milk.txt", "../../.ssh/authorized_keys", "/etc/passwd"] { print(save(folder, taint(typed))) }
+    for typed in ["milk.txt", "../../.ssh/authorized_keys", "/etc/passwd"] {
+        print(save(folder, taint(typed)))
+    }
     _gone = sys.remove_tree(folder)
 }

@@ -1,13 +1,16 @@
 m/lint
 i/sys
+i/proc
+i/from_easy
 /// lint FILE...              a name made with := that nothing reads, what comes after ^ or exit( in the same block, and a call alone in
 ///                           its line whose result is known and is not U. 1 when it says something
 /// It reads words, not lines: texts and // are not code, p.x is no use of x, and x=1 gives x without reading it. A name that begins with _
 /// is never said: that one is not read on purpose. A call is only said when what it gives is known: of a function of the file, of a module of
 /// i/, or one of the language that only gives (str_len, push...). It says nothing where it is not sure.
+/// A file in the easy form is read as the compact one that it is, and what is said is of its own lines.
 
 /// the words of a file: [kinds, texts, lines]. Kinds: w a word, s a text, p a sign, n the end of a line
-f/words(t:S)>L[L]{
+f/words(t:S,easy:B)>L[L]{
   ks:=[]
   ws:=[]
   ls:=[]
@@ -22,7 +25,13 @@ f/words(t:S)>L[L]{
       ls=push(ls,line)
       line=line+1
       i=i+1
-    }:{?c==" " or c=="\t" or c=="\r"{i=i+1}:{?c=="/" and str_slice(t,i,i+2)=="//"{
+    }:{?c==" " or c=="\t" or c=="\r"{i=i+1}:{?easy==true and str_slice(t,i,i+3)=="//#"{
+      /// //#N of from_easy: the next line is the line N of the file
+      j:=i+3
+      @j<n and str_slice(t,j,j+1)!="\n"{j=j+1}
+      line=sys.int_or(str_slice(t,i+3,j),line)
+      i=j+1
+    }:{?c=="/" and str_slice(t,i,i+2)=="//"{
       @i<n and str_slice(t,i,i+1)!="\n"{i=i+1}
     }:{?c=="\""{
       j:=i+1
@@ -50,7 +59,7 @@ f/words(t:S)>L[L]{
       ws=push(ws,str_slice(t,i,i+k))
       ls=push(ls,line)
       i=i+k
-    }}}}}
+    }}}}}}
   }
   ^[ks,ws,ls]
 }
@@ -92,12 +101,26 @@ f/heads(ks:L[S],ws:L[S])>L[L]{
   }
   ^[names,types]
 }
+/// the text of a file in the compact form, and whether it was easy. One that cannot be read as easy is said, once, and has no text
+v/wrong:I=0
+f/text_of(file:S)>L[S]/io,fs,state{
+  t:=read_file(file)
+  ?from_easy.is(t)==false{^[t,""]}
+  /// by itself: a mistake in this file ends that one, and not the files after it
+  got:=proc.run_quiet([sys.full("/proc/self/exe"),"compact","--lines",file],[],t,60000)
+  ?get(got,0)=="0"{^[get(got,1),"easy"]}
+  wrong=wrong+1
+  again:=proc.run([sys.full("/proc/self/exe"),"compact","--lines",file],[],t,60000)
+  _r:=sys.say(str_trim(get(again,1)))
+  ^["","easy"]
+}
 /// what a module of i/ gives of each function: std/NAME.lyn, or NAME.lyn beside the file
 f/of_module(dir:S,name:S)>L[L]/io,fs{
   p:=sys.below(dir,str_concat(name,".lyn"))
   ?file_exists(p)==false{p=sys.below(str_concat(root(),"/std"),str_concat(name,".lyn"))}
   ?file_exists(p)==false{^[[],[]]}
-  w:=words(read_file(p))
+  t:=text_of(p)
+  w:=words(get(t,0),get(t,1)!="")
   ^heads(get(w,0),get(w,1))
 }
 f/root()>S/io{
@@ -120,6 +143,17 @@ f/pure(name:S)>B{
 }
 /// one thing to say, with its line first so that they can be put in order
 f/say(file:S,line:I,what:S,text:S)>S{^str_join([str_int(line),"\t",str_join([file,str_int(line),what,text]," ")],"")}
+/// a name as the easy form writes it
+f/short(name:S,easy:B)>S{
+  ?easy==true{%x~["upper","lower","split","trim","join","replace","contains","len"]{?name==str_concat("str_",x){^x}}}
+  ^name
+}
+/// how the statement at i begins
+f/written(ws:L[S],i:I,easy:B)>S{
+  ?easy==false{^get(ws,i)}
+  %x~[["?","if"],["@","while"],["%","for"],["#","switch"],["^","return"]]{?get(ws,i)==get(x,0){^get(x,1)}}
+  ^short(get(ws,i),easy)
+}
 /// the start of a statement: after the end of a line or a { or a }
 f/starts(ks:L[S],ws:L[S],i:I)>B{
   ?i==0{^true}
@@ -127,7 +161,9 @@ f/starts(ks:L[S],ws:L[S],i:I)>B{
   ^get(ks,i-1)=="n" or p=="{"
 }
 f/one(file:S)>L[S]/io,fs{
-  w:=words(read_file(file))
+  t:=text_of(file)
+  easy:=get(t,1)!=""
+  w:=words(get(t,0),easy)
   ks:=get(w,0)
   ws:=get(w,1)
   ls:=get(w,2)
@@ -157,7 +193,7 @@ f/one(file:S)>L[S]/io,fs{
       /// a name made here, and read anywhere in the function
       j:=a+1
       @j<b{
-        ?get(ks,j)=="w" and get(ws,j+1)==":=" and starts(ks,ws,j)==true and str_slice(get(ws,j),0,1)!="_"{
+        ?get(ks,j)=="w" and get(ws,j+1)==":=" and starts(ks,ws,j)==true and str_slice(get(ws,j),0,1)!="_" and get(ws,j)!="easy_"{
           name:=get(ws,j)
           read:=false
           q:=a+1
@@ -188,7 +224,7 @@ f/one(file:S)>L[S]/io,fs{
           }
           @q<b and get(ks,q)=="n"{q=q+1}
           ?q<b and get(ws,q)!="}"{
-            said=push(said,say(file,get(ls,q),"never runs",get(ws,q)))
+            said=push(said,say(file,get(ls,q),"never runs",written(ws,q,easy)))
           }
         }
         j=j+1
@@ -215,7 +251,7 @@ f/one(file:S)>L[S]/io,fs{
           ?get(ws,o)=="(" and kind!="?" and kind!="U" and kind!=""{
             z:=close(ws,o,"(",")")
             ?z+1<len(ws){?get(ks,z+1)=="n" or get(ws,z+1)=="}"{
-              said=push(said,say(file,get(ls,j),"ignored",name))
+              said=push(said,say(file,get(ls,j),"ignored",short(name,easy)))
             }}
           }
         }
@@ -227,7 +263,7 @@ f/one(file:S)>L[S]/io,fs{
   }
   ^said
 }
-f/main()>U/io,fs{
+f/main()>U/io,fs,state{
   xs:=args()
   ?len(xs)==0{
     r:=sys.say("lyn lint: which files?  lyn lint FILE...")
@@ -244,5 +280,6 @@ f/main()>U/io,fs{
     %x~sys.sort(xs2,true){r=sys.line(str_slice(x,str_find(x,"\t")+1,str_len(x)))}
     said=said+len(xs2)
   }
+  ?wrong>0{exit(2)}
   ?said>0{exit(1)}
 }

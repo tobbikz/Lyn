@@ -61,7 +61,9 @@ Reply all(Db d, Asked q) {
 
 Reply create(Db d, Asked q) {
     switch note(q) {
-        case Ok(n) { return reply(db.ask(d, "insert into notes(title,text) values(?,?) returning id", [n.title, n.text]), (rows) => serve.json(201, rows[0])) }
+        case Ok(n) {
+            return reply(db.ask(d, "insert into notes(title,text) values(?,?) returning id", [n.title, n.text]), (rows) => serve.json(201, rows[0]))
+        }
         case Err(e) { return fail(400, e) }
     }
 }
@@ -72,7 +74,9 @@ Reply read(Db d, Asked q) {
 
 Reply update(Db d, Asked q) {
     switch note(q) {
-        case Ok(n) { return reply(db.ask(d, "update notes set title=?, text=? where id=? returning id, title, text", [n.title, n.text, id(q)]), one) }
+        case Ok(n) {
+            return reply(db.ask(d, "update notes set title=?, text=? where id=? returning id, title, text", [n.title, n.text, id(q)]), one)
+        }
         case Err(e) { return fail(400, e) }
     }
 }

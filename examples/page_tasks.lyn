@@ -19,8 +19,12 @@ fn change(State s, Act a) {
             if text == "" { return s }
             return State(push(s.tasks, Task(s.next, text, false)), "", s.only, s.next + 1)
         }
-        case Done(id) { return State(list_map(s.tasks, (t) => turned(t, id)), s.typing, s.only, s.next) }
-        case Gone(id) { return State(list_filter(s.tasks, (t) => t.id != id), s.typing, s.only, s.next) }
+        case Done(id) {
+            return State(list_map(s.tasks, (t) => turned(t, id)), s.typing, s.only, s.next)
+        }
+        case Gone(id) {
+            return State(list_filter(s.tasks, (t) => t.id != id), s.typing, s.only, s.next)
+        }
         case Only(x) { return State(s.tasks, s.typing, x, s.next) }
     }
 }
@@ -28,8 +32,13 @@ fn change(State s, Act a) {
 fn shown(Task t, string only) { return only == "All" or (only == "Done") == t.done }
 
 // How it looks: each name is a style, and a style is a value.
-fn blue() { return page.looks([page.pads(10, 16), page.round(8), page.back("#1f6feb"), page.ink("#ffffff"), page.hand(), page.hover([page.back("#1858c4")])]) }
-fn quiet() { return page.looks([page.pads(4, 8), page.round(6), page.ink("#6b7280"), page.hand(), page.hover([page.back("#eef1f5")])]) }
+fn blue() {
+    return page.looks([page.pads(10, 16), page.round(8), page.back("#1f6feb"), page.ink("#ffffff"), page.hand(), page.hover([page.back("#1858c4")])])
+}
+
+fn quiet() {
+    return page.looks([page.pads(4, 8), page.round(6), page.ink("#6b7280"), page.hand(), page.hover([page.back("#eef1f5")])])
+}
 
 fn line(Task t) {
     looks = [page.grow()]

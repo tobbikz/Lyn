@@ -1,0 +1,119 @@
+// expect: the layout of docs/EASY.md: as the page says, and again the same
+// expect: --fmt --check: 1 ugly.lyn | 0
+// expect: spaces: 23 of 23
+// expect: comments and texts stay: the same
+// expect: lyn easy and lyn --fmt: one layout, 0 otherwise
+// expect: CRLF stays: true
+// expect: a mistake: nothing is written, 1
+// expect: short and long names: 8 of 8 the same
+// expect: lint: 2 unused once | 4 never runs print | 9 ignored upper | 10 ignored two
+// expect: fix: uses net, io, fs | pure stays
+// limit: 120
+// #1227: lyn --fmt left an easy file as it was, lyn easy wrote it without an empty line between functions, and lyn lint and lyn fix said nothing of it.
+m/easy_tools
+i/proc
+i/sys
+f/run(line:L[S])>L[S]/io{
+  got:=proc.run(line,[],"",60000)
+  ^[get(got,0),get(got,1)]
+}
+/// the block of ```text that comes after what says where
+f/block(page:S,after:S)>S{
+  a:=str_slice(page,str_find(page,after),str_len(page))
+  b:=str_slice(a,str_find(a,"```text\n")+8,str_len(a))
+  ^str_slice(b,0,str_find(b,"\n```\n")+1)
+}
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  root:=env_get("LYN_ROOT")
+  ?root==""{root=env_get("PWD")}
+  d:=sys.own_tmp(str_concat("easytools",str_int(sys.pid())))
+  file:=sys.join(d,"ugly.lyn")
+  page:=read_file(sys.join(root,"docs/EASY.md"))
+  write_file(file,block(page,"This file:"))
+  c1:=run([me,"--fmt","--check",file])
+  laid:=get(run([me,"--fmt",file]),1)
+  write_file(file,laid)
+  twice:=get(run([me,"--fmt",file]),1)
+  how:="not as the page says"
+  ?laid==block(page,"becomes:") and twice==laid{how="as the page says, and again the same"}
+  print(str_concat("the layout of docs/EASY.md: ",how))
+  c2:=run([me,"--fmt","--check",file])
+  print(str_join(["--fmt --check: ",get(c1,0)," ",sys.base(str_trim(get(c1,1)))," | ",get(c2,0),str_trim(get(c2,1))],""))
+  /// each one in a program where all the names have a value, and what its line has to be
+  cases:=[["a=-b","a = -b"],["a = b- -c","a = b - -c"],["a=b<<2>>1>>>1","a = b << 2 >> 1 >>> 1"],["a=~b&c|(a^b)","a = ~b & c | (a ^ b)"],["t=a<b&&b>c","t = a < b && b > c"],["t = ! t","t = !t"],["a ++","a++"],["++ a","++a"],["a  +=1","a += 1"],["xs=[1,2 , 3]","xs = [1, 2, 3]"],["a=xs [ 0 ]","a = xs[0]"],["m={ \"a\" :1,\"b\":2 }","m = {\"a\": 1, \"b\": 2}"],["m [\"a\"]=3","m[\"a\"] = 3"],["for i in 0 .. 3{a+=i}","for i in 0..3 { a += i }"],["if(a>1){a=0}","if (a > 1) { a = 0 }"],["g=(x,y)=>x+y","g = (x, y) => x + y"],["list<map<string,int>> ms=[]","list<map<string, int>> ms = []"],["a=(a+b)*c","a = (a + b) * c"],["while a>9{a--}","while a > 9 { a-- }"],["print( a,b )","print(a, b)"],["a=len( \"x  {a+b}\" )","a = len(\"x  {a+b}\")"],["p . x=4","p.x = 4"],["list < int > ys=[1]","list<int> ys = [1]"]]
+  right:=0
+  %x~cases{
+    head:="struct P { int x }\n\nfn all() {\n    a = 1\n    b = 2\n    c = 3\n    t = true\n    xs = [1]\n    m = {\"a\": 1}\n    p = P(1)\n"
+    tail:="\n    print(a, b, c, t, xs, m, p.x)\n}\n\nall()\n"
+    write_file(file,str_join([head,get(x,0),tail],""))
+    got:=get(run([me,"--fmt",file]),1)
+    ?got==str_join([head,"    ",get(x,1),tail],""){right=right+1}:{print(str_join([get(x,1)," | ",got],""))}
+  }
+  print(str_join(["spaces: ",str_int(right)," of ",str_int(len(cases))],""))
+  kept:="// the first\n\n// of f\nfn f(xs) { // here\n    // alone\n\n    x = [\n        1, // one\n        2,\n    ]\n    s = \"\"\"\n  { as  it is }\n\"\"\"\n    // the last\n    return len(x) + len(s) + len(xs) // end\n} // after\n\nprint(f([1]))\n\n// bye\n"
+  write_file(file,kept)
+  got:=get(run([me,"--fmt",file]),1)
+  how="the same"
+  ?got!=kept{how=got}
+  print(str_concat("comments and texts stay: ",how))
+  /// every file of ours goes to the easy form, and its layout is one that --fmt does not change
+  n:=0
+  bad:=0
+  %dir~["std","tools/cmd","examples"]{
+    %name~sys.sort(list_dir(sys.below(root,dir)),false){
+      ?str_slice(name,max0(str_len(name)-4),str_len(name))==".lyn"{
+        from:=sys.below(sys.below(root,dir),name)
+        was:=read_file(from)
+        ?str_find(was,"fn main")<0 or str_contains(was,"\nf/"){
+          e:=run([me,"easy",from])
+          ?get(e,0)=="0"{
+            n=n+1
+            write_file(file,get(e,1))
+            ?mod(n,8)==0{
+              again:=run([me,"--fmt",file])
+              ?get(again,1)!=get(e,1){
+                bad=bad+1
+                print(str_join([name,": ",str_slice(get(again,1),0,300)],""))
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  ?n<150{print(str_concat("few files: ",str_int(n)))}
+  print(str_join(["lyn easy and lyn --fmt: one layout, ",str_int(bad)," otherwise"],""))
+  write_file(file,"x=1\r\nprint( x )\r\n")
+  print(str_join(["CRLF stays: ",json_stringify(get(run([me,"--fmt",file]),1)=="x = 1\r\nprint(x)\r\n")],""))
+  write_file(file,"x=\n")
+  no:=run([me,"--fmt",file])
+  how="nothing is written, "
+  ?str_find(get(no,1),"lyn: line ")!=0{how=get(no,1)}
+  print(str_join(["a mistake: ",how,get(no,0)],""))
+  right=0
+  names:=[["len(s)","str_len(s)"],["contains(s, \"b\")","str_contains(s, \"b\")"],["split(s, \",\")","str_split(s, \",\")"],["join([s, s], \"-\")","str_join([s, s], \"-\")"],["trim(s)","str_trim(s)"],["upper(s)","str_upper(s)"],["lower(s)","str_lower(s)"],["replace(s, \"a\", \"b\")","str_replace(s, \"a\", \"b\")"]]
+  %x~names{
+    out:=[]
+    %y~x{
+      write_file(file,str_join(["s = \"a,b\"\nprint(",y,")\n"],""))
+      out=push(out,str_concat(get(run([me,"compact",file]),1),get(run([me,file]),1)))
+    }
+    ?get(out,0)==get(out,1) and str_contains(get(out,0),"m/ugly"){right=right+1}
+  }
+  print(str_join(["short and long names: ",str_int(right)," of ",str_int(len(names))," the same"],""))
+  write_file(file,"fn one(a) {\n    once = 3\n    return a\n    print(\"no\")\n}\n\nfn two(s) {\n    _quiet = 1\n    upper(s)\n    two(\"\")\n    return one(1)\n}\n\nprint(two(\"a\"))\n")
+  said:=[]
+  %l~str_split(str_trim(get(run([me,"lint",file]),1)),"\n"){said=push(said,str_slice(l,str_len(file)+1,str_len(l)))}
+  print(str_concat("lint: ",str_join(said," | ")))
+  write_file(file,"fn load(p) uses net, io { return read_file(p) }\n\nprint(load(\"a\"))\n")
+  _f:=run([me,"fix",file])
+  now:=read_file(file)
+  write_file(file,"fn f() pure { print(1) }\n\nf()\n")
+  _f=run([me,"fix",file])
+  how="pure changed"
+  ?read_file(file)=="fn f() pure { print(1) }\n\nf()\n"{how="pure stays"}
+  print(str_join(["fix: ",str_slice(now,str_find(now,"uses"),str_find(now," {"))," | ",how],""))
+  _gone:=sys.remove_tree(d)
+}
+f/max0(n:I)>I{?n<0{^0} ^n}
