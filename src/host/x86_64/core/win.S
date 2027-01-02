@@ -1275,12 +1275,32 @@ win_sys:
 	.irp	r, rbx, rsi, rdi, rdx, r8, r9, r10, r12, r13, r14, r15
 	pushq	%\r
 	.endr
-	subq	$96+8, %rsp
+	subq	$96+512+32+16+8, %rsp		/* xmm0 to 5  96 ymm0 to 15  608 all of them together  640 2 their upper halves have something, 1 they are as new, 0 there are none */
 	andq	$-16, %rsp
 	.irp	r, 0, 1, 2, 3, 4, 5
 	movups	%xmm\r, 16*\r(%rsp)
 	.endr
-	movq	%rsp, %rbx
+	movl	$0, 640(%rsp)
+	cmpl	$1, avx2(%rip)
+	jne	12f
+	.irp	r, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+	vmovups	%ymm\r, 96+32*\r(%rsp)		/* Windows keeps only the lower halves, and those from 6 on: the collector, that asks for memory, lost what it looks for */
+	.endr
+	.irp	r, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+	vpor	%ymm\r, %ymm0, %ymm0
+	.endr
+	vmovups	%ymm0, 608(%rsp)
+	vmovups	96(%rsp), %ymm0
+	movq	624(%rsp), %rbx
+	orq	632(%rsp), %rbx
+	cmpq	$1, %rbx
+	sbbl	%ebx, %ebx
+	addl	$2, %ebx			/* 2, or 1 when there was nothing */
+	movl	%ebx, 640(%rsp)
+	cmpl	$1, %ebx
+	jne	12f
+	vzeroupper
+12:	movq	%rsp, %rbx
 	movq	%rdi, %r12
 	movq	%rsi, %r13
 	movq	%rdx, %r14
@@ -1303,9 +1323,18 @@ win_sys:
 2:	movl	4(%rcx), %ecx
 	call	*%rcx
 win_sys_out:
-3:	.irp	r, 0, 1, 2, 3, 4, 5
+3:	cmpl	$1, 640(%rbx)
+	jb	32f
+	je	31f
+	.irp	r, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+	vmovups	96+32*\r(%rbx), %ymm\r
+	.endr
+	jmp	33f
+31:	vzeroupper				/* as nobody had used them: else each F after this takes a hundred times more */
+32:	.irp	r, 0, 1, 2, 3, 4, 5
 	movups	16*\r(%rbx), %xmm\r
 	.endr
+33:
 	leaq	-88(%rbp), %rsp
 	.irp	r, r15, r14, r13, r12, r10, r9, r8, rdx, rdi, rsi, rbx
 	popq	%\r

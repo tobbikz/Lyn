@@ -1,0 +1,26 @@
+// expect: ran: 8, nothing was lost: 8
+// limit: 120
+// #1272: the collector of a program made with --aot looks for addresses four at once, and asks the system which of its pages were written in the middle. In Windows the upper halves of those
+// registers could be lost then, and memory in use was taken for free: a list of texts became something else, in some half of the runs, and nobody said it. It was seen in
+// `lyn --check`, that runs a saved program. On Linux it always passed.
+m/windows_registers
+i/proc
+i/sys
+f/main()>U/io,fs{
+  me:=sys.full("/proc/self/exe")
+  d:=sys.own_tmp(str_concat("registers",str_int(sys.pid())))
+  src:=sys.join(d,"lists.lyn")
+  out:=sys.join(d,"lists.exe")
+  write_file(src,"m/lists\nf/row(n:I)>L[S]{\n  out:=[]\n  %i~range(0,20){out=push(out,str_join([\"text\",str_int(n),str_int(i)],\" \"))}\n  ^out\n}\nf/right(xs:L[S],n:I)>B{\n  i:=0\n  %x~xs{\n    ?x!=str_join([\"text\",str_int(n),str_int(i)],\" \"){^false}\n    i=i+1\n  }\n  ^i==20\n}\nf/main()>U/io{\n  bad:=0\n  %turn~range(0,40){\n    kept:=[]\n    %n~range(0,200){kept=push(kept,row(n))}\n    /// each one asks for memory, and gives it back\n    waste:=0\n    %k~range(0,2000){waste=waste+len(str_split(str_join(row(k),\",\"),\",\"))}\n    n:=0\n    %xs~kept{\n      ?right(xs,n)==false{bad=bad+1}\n      n=n+1\n    }\n  }\n  ?bad==0{print(\"nothing was lost\")}:{print(str_concat(\"lost: \",str_int(bad)))}\n}\n")
+  said:=get(proc.run([me,"--aot",src,"-o",out],[],"",60000),1)
+  ?sys.there(out)==false{print(said)}
+  ran:=0
+  right:=0
+  %i~range(0,8){
+    said=get(proc.run([out],[],"",60000),1)
+    ran=ran+1
+    ?str_trim(said)=="nothing was lost"{right=right+1}:{print(said)}
+  }
+  print(str_join(["ran: ",str_int(ran),", nothing was lost: ",str_int(right)],""))
+  gone:=sys.remove_tree(d)
+}
